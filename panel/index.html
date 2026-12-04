@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CaseLens</title>
+    <link rel="stylesheet" href="panel.css">
+  </head>
+  <body>
+    <header>
+      <h1>CaseLens</h1>
+      <div class="controls">
+        <select id="case-selector" aria-label="Case">
+          <option value="">Select a case</option>
+        </select>
+        <button id="analyse-button" type="button">Analyse this page</button>
+      </div>
+      <p id="status" role="status">Ready</p>
+    </header>
+    <main id="view"></main>
+    <script src="panel.js"></script>
+  </body>
+</html>
