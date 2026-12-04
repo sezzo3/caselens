@@ -1,0 +1,23 @@
+{
+  "name": "caselens",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CaseLens browser extraction runtime and tests",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@mozilla/readability": "0.6.0",
+    "defuddle": "0.19.13",
+    "pdfjs-dist": "6.5.438"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "linkedom": "0.18.15"
+  }
+}

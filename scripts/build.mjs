@@ -1,0 +1,48 @@
+import { build } from 'esbuild';
+import { copyFile, mkdir, readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const fromRoot = (...parts) => path.join(root, ...parts);
+
+await build({
+  entryPoints: [fromRoot('src/extract.js')],
+  outfile: fromRoot('src/extract.iife.js'),
+  bundle: true,
+  format: 'iife',
+  globalName: 'CaseLens',
+  platform: 'browser',
+  target: ['chrome120'],
+  minify: true,
+  legalComments: 'eof',
+  sourcemap: false,
+});
+
+await mkdir(fromRoot('vendor/pdfjs'), { recursive: true });
+await mkdir(fromRoot('vendor/licenses'), { recursive: true });
+
+const copies = [
+  ['node_modules/pdfjs-dist/build/pdf.mjs', 'vendor/pdfjs/pdf.mjs'],
+  ['node_modules/pdfjs-dist/build/pdf.worker.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs'],
+  ['node_modules/pdfjs-dist/LICENSE', 'vendor/licenses/pdfjs-LICENSE'],
+  ['node_modules/defuddle/LICENSE', 'vendor/licenses/defuddle-LICENSE'],
+  ['node_modules/@mozilla/readability/LICENSE.md', 'vendor/licenses/readability-LICENSE.md'],
+  ['node_modules/linkedom/LICENSE', 'vendor/licenses/linkedom-LICENSE'],
+  ['node_modules/esbuild/LICENSE.md', 'vendor/licenses/esbuild-LICENSE.md'],
+];
+
+for (const [source, destination] of copies) {
+  await copyFile(fromRoot(source), fromRoot(destination));
+}
+
+// Remote executable imports are forbidden even though ordinary URL string data
+// (for example Schema.org identifiers) is allowed inside packaged libraries.
+const bundle = await readFile(fromRoot('src/extract.iife.js'), 'utf8');
+const withoutComments = bundle.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+const remoteImport = /(?:\bimport\s*(?:\(|[^'\"]*?from\s*)|\brequire\s*\()\s*['\"]https?:\/\//i;
+if (remoteImport.test(withoutComments)) {
+  throw new Error('Build contains a remote code import');
+}
+
+console.log('Built src/extract.iife.js and copied PDF.js runtime + licences.');
