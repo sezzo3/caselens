@@ -2,6 +2,7 @@ import { build } from 'esbuild';
 import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import vm from 'node:vm';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const fromRoot = (...parts) => path.join(root, ...parts);
@@ -43,6 +44,13 @@ const withoutComments = bundle.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:]
 const remoteImport = /(?:\bimport\s*(?:\(|[^'\"]*?from\s*)|\brequire\s*\()\s*['\"]https?:\/\//i;
 if (remoteImport.test(withoutComments)) {
   throw new Error('Build contains a remote code import');
+}
+
+// Defuddle's UMD interop has previously produced an undefined named export.
+// Evaluate the actual IIFE and fail the build unless the default import survived.
+const ExportedDefuddle = vm.runInNewContext(`${bundle}\n;CaseLens.Defuddle;`, Object.create(null));
+if (typeof ExportedDefuddle !== 'function') {
+  throw new Error('Built CaseLens.Defuddle is not callable');
 }
 
 console.log('Built src/extract.iife.js and copied PDF.js runtime + licences.');

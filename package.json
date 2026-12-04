@@ -6,6 +6,7 @@
   "description": "CaseLens browser extraction runtime and tests",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "verify-bundle": "npm run build && git diff --exit-code src/extract.iife.js",
     "test": "node --test tests/"
   },
   "engines": {
