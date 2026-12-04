@@ -64,3 +64,22 @@ test('text over 60000 characters fails contract validation', () => {
   value.text = 'x'.repeat(60_001);
   assert.equal(validateExtraction(value), false);
 });
+
+test('unknown extraction keys and dangerous raw metadata keys fail validation', () => {
+  const extra = validExtraction();
+  extra.unexpected = true;
+  assert.equal(validateExtraction(extra), false);
+
+  const dangerous = validExtraction();
+  dangerous.metadata.jsonLd = [JSON.parse('{"@type":"Person","__proto__":{"polluted":true}}')];
+  assert.equal(validateExtraction(dangerous), false);
+  assert.equal({}.polluted, undefined);
+});
+
+test('analysis hint caps are enforced', () => {
+  const value = validExtraction();
+  value.analysisHints.entities = Array.from({ length: 101 }, (_, index) => ({
+    type: 'Person', name: `Person ${index}`, source: 'json-ld',
+  }));
+  assert.equal(validateExtraction(value), false);
+});
