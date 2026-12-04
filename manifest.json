@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "CaseLens",
+  "version": "0.1.0",
+  "description": "Scrapes a page, extracts case-relevant entities, claims and events via AI, and charts them.",
+  "permissions": ["activeTab", "scripting", "storage", "downloads", "sidePanel", "offscreen"],
+  "host_permissions": ["https://api.llmgate.co/*", "https://openrouter.ai/*", "https://api.openai.com/*", "https://api.anthropic.com/*", "http://127.0.0.1/*", "http://localhost/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "action": {
+    "default_title": "CaseLens"
+  },
+  "background": { "service_worker": "src/sw.js", "type": "module" },
+  "side_panel": { "default_path": "panel/index.html" },
+  "icons": { "128": "assets/icon128.png" }
+}

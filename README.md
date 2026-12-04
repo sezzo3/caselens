@@ -1,0 +1,1 @@
+CaseLens is a Manifest V3 Chrome extension that scrapes web pages on demand, extracts case-relevant entities, claims and events with a user-selected AI provider, and presents interactive evidence charts; to install the development build, open `chrome://extensions`, enable Developer mode, choose Load unpacked, and select the `caselens/` directory. Licence TBD.
