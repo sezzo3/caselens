@@ -1,3 +1,7 @@
+import { createChartView } from './view.js';
+
+const chartView = createChartView(document.querySelector('#chart-view'));
+chartView.showDemo();
 const status = document.querySelector('#status');
 const analyse = document.querySelector('#analyse-button');
 const start = document.querySelector('#start-capture');
@@ -39,6 +43,7 @@ function renderAnalysis(result) {
   status.textContent = `Analysis complete: ${result.analysis.entities.length} entities, ${result.analysis.events.length} events, ${result.analysis.claims.length} claims. ${summary(result.extraction)}`;
   previewContent.textContent = JSON.stringify(result.analysis, null, 2);
   preview.hidden = false;
+  chartView.setAnalysis(result.analysis, result.extraction, { demo: false });
 }
 
 function renderExtraction(result) {

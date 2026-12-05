@@ -68,3 +68,172 @@ select:focus-visible {
 #view {
   padding: 16px;
 }
+
+/* Phase 3 charts: all values arrive as text, never markup. */
+#chart-view {
+  margin-top: 18px;
+}
+.data-provenance {
+  margin: 0 0 10px;
+  color: #aeb8c4;
+  font-size: 12px;
+}
+.data-provenance.demo {
+  border-left: 3px solid #e3b341;
+  padding: 6px 8px;
+  color: #f0d48a;
+  background: #292515;
+}
+.chart-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  margin-bottom: 12px;
+}
+.chart-tabs button {
+  flex: 1 0 82px;
+  width: auto;
+  min-height: 34px;
+  padding: 6px;
+  background: #202731;
+  font-size: 12px;
+}
+.chart-tabs button[aria-selected="true"] {
+  background: #2b4a6b;
+  outline: 1px solid #76a9d8;
+}
+.chart-host {
+  position: relative;
+  min-height: 200px;
+}
+.chart {
+  display: block;
+  max-width: 100%;
+  overflow: visible;
+}
+.entity-node,
+.relation,
+.timeline-event circle,
+.matrix-cell,
+.heat-cell {
+  cursor: help;
+}
+.entity-node circle,
+.timeline-event circle {
+  stroke: #e6e8eb;
+  stroke-width: 1px;
+}
+.entity-node text,
+.event-label,
+.brush-hint {
+  fill: #e6e8eb;
+  font-size: 10px;
+  pointer-events: none;
+}
+.entity-node text {
+  paint-order: stroke;
+  stroke: #111418;
+  stroke-width: 3px;
+}
+.time-axis path,
+.time-axis line {
+  stroke: #8291a3;
+}
+.time-axis text {
+  fill: #aeb8c4;
+  font-size: 10px;
+}
+.brush-layer .selection {
+  fill: #6baed6;
+  fill-opacity: 0.15;
+}
+.chart-tooltip {
+  position: absolute;
+  z-index: 10;
+  width: min(320px, calc(100% - 16px));
+  max-height: 280px;
+  overflow-y: auto;
+  border: 1px solid #76a9d8;
+  border-radius: 6px;
+  padding: 10px;
+  background: #080b0f;
+  color: #f5f7fa;
+  box-shadow: 0 4px 18px #000a;
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.chart-tooltip[hidden] {
+  display: none;
+}
+.tooltip-title,
+.tooltip-detail,
+.tooltip-block-text,
+.evidence-anchor {
+  display: block;
+  margin-bottom: 6px;
+}
+.tooltip-evidence {
+  margin: 8px 0 4px;
+  border-left: 2px solid #e3b341;
+  padding-left: 8px;
+  color: #f0d48a;
+}
+.table-scroll {
+  max-width: 100%;
+  overflow: auto;
+}
+.claim-matrix,
+.heatmap-grid {
+  width: 100%;
+  min-width: 360px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.claim-matrix th,
+.claim-matrix td,
+.heatmap-grid th,
+.heatmap-grid td {
+  border: 1px solid #3a4654;
+  padding: 8px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.claim-matrix thead th,
+.heatmap-grid thead th,
+.claim-matrix tbody th,
+.heatmap-grid tbody th {
+  background: #202731;
+}
+.stance-support { background: #174a35; }
+.stance-contradict { background: #6b2828; }
+.stance-allege { background: #614817; }
+.stance-neutral { background: #38414c; }
+.heat-cell {
+  min-width: 42px;
+  text-align: center !important;
+}
+.heat-0 { background: #181d23; }
+.heat-1 { background: #243b53; }
+.heat-2 { background: #2b567a; }
+.heat-3 { background: #347aa5; }
+.heat-4 { background: #5aa9d6; color: #081018; }
+.raw-json {
+  max-width: 100%;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 12px;
+  background: #080b0f;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.empty-state {
+  padding: 20px 8px;
+  color: #aeb8c4;
+}
+@media (min-width: 760px) {
+  .controls { grid-template-columns: 1fr 1fr 1fr; }
+  .chart-tabs button { font-size: 13px; }
+}
