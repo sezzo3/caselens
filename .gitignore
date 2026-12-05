@@ -5,3 +5,6 @@ dist/
 *.pem
 *.zip
 bridge/.token
+bridge/mcp.json
+bridge/known_hosts.json
+bridge/extension-id.txt

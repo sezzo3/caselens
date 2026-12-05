@@ -1,0 +1,19 @@
+{
+  "name": "caselens-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "rotate": "node server.js --rotate",
+    "test": "node --test test.mjs tunnel.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "ssh2": "1.17.0",
+    "ws": "8.23.1"
+  }
+}
