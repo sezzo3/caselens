@@ -1,0 +1,26 @@
+{
+  "entities": [
+    {"id":"e1","name":"Alice <img src=x>","type":"person","aliases":["A."],"confidence":0.9,"mentions":5,"evidence_spans":[{"block_id":"b0","quote":"Alice met Bob","note":"meeting"},{"block_id":"b1","quote":"Alice joined Acme","note":"role"}]},
+    {"id":"e2","name":"Bob","type":"person","aliases":[],"confidence":0.8,"mentions":3,"evidence_spans":[{"block_id":"b0","quote":"Alice met Bob","note":"meeting"},{"block_id":"b2","quote":"Bob financed Acme","note":"payment"}]},
+    {"id":"e3","name":"Acme","type":"org","aliases":[],"confidence":0.85,"mentions":4,"evidence_spans":[{"block_id":"b1","quote":"Alice joined Acme","note":"employer"},{"block_id":"b2","quote":"Bob financed Acme","note":"recipient"}]},
+    {"id":"e4","name":"Paris","type":"place","aliases":[],"confidence":0.7,"mentions":1,"evidence_spans":[{"block_id":"b3","quote":"The meeting was in Paris","note":"location"}]}
+  ],
+  "relations": [
+    {"source":"e1","target":"e2","label":"met","kind":"communication","confidence":0.8,"evidence":[{"block_id":"b0","quote":"Alice met Bob"}]},
+    {"source":"e2","target":"e3","label":"financed","kind":"financial","confidence":0.75,"evidence":[{"block_id":"b2","quote":"Bob financed Acme"}]}
+  ],
+  "events": [
+    {"id":"v-unknown","date":"","date_precision":"unknown","description":"Undated follow-up","entities":["e1"],"confidence":0.4,"evidence":[{"block_id":"b0","quote":"Alice met Bob"}]},
+    {"id":"v-year","date":"2025","date_precision":"year","description":"Year summary","entities":["e3"],"confidence":0.5,"evidence":[{"block_id":"b1","quote":"Alice joined Acme"}]},
+    {"id":"v-day","date":"2025-01-02","date_precision":"day","description":"Alice met Bob","entities":["e1","e2"],"confidence":0.9,"evidence":[{"block_id":"b0","quote":"Alice met Bob"}]},
+    {"id":"v-month","date":"2025-01","date_precision":"month","description":"January meeting","entities":["e1"],"confidence":0.6,"evidence":[{"block_id":"b0","quote":"Alice met Bob"}]},
+    {"id":"v-same-year","date":"2025","date_precision":"year","description":"Another summary","entities":["e2"],"confidence":0.5,"evidence":[{"block_id":"b2","quote":"Bob financed Acme"}]},
+    {"id":"v-same-month","date":"2025-01","date_precision":"month","description":"First of January","entities":["e1"],"confidence":0.6,"evidence":[{"block_id":"b0","quote":"Alice met Bob"}]},
+    {"id":"v-same-day","date":"2025-01-01","date_precision":"day","description":"New Year contact","entities":["e1"],"confidence":0.6,"evidence":[{"block_id":"b0","quote":"Alice met Bob"}]}
+  ],
+  "claims": [
+    {"id":"c1","statement":"Alice says Bob <script>alert(1)</script> paid Acme","made_by":"e1","about":"e3","stance":"allege","confidence":0.8,"evidence":[{"block_id":"b2","quote":"Bob financed Acme"}]},
+    {"id":"c2","statement":"Bob supports the account","made_by":"e2","about":"e3","stance":"support","confidence":0.7,"evidence":[{"block_id":"b2","quote":"Bob financed Acme"}]},
+    {"id":"c3","statement":"Acme contradicts Alice","made_by":"e3","about":"e1","stance":"contradict","confidence":0.65,"evidence":[{"block_id":"b1","quote":"Alice joined Acme"}]}
+  ]
+}
