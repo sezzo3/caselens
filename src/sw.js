@@ -1,13 +1,91 @@
 import { CaptureSession } from './capture/session.js';
+import { routeExtraction, tabUrlError, friendlyAnalysisError } from './pdf/router.js';
 
 chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 });
 
 let captureSession = null;
+let offscreenPromise = null;
+const offscreenUrl = chrome.runtime.getURL('src/pdf/offscreen.html');
+
+async function offscreenExists() {
+  if (chrome.offscreen.hasDocument) return chrome.offscreen.hasDocument();
+  if (chrome.runtime.getContexts) {
+    const contexts = await chrome.runtime.getContexts({ contextTypes: ['OFFSCREEN_DOCUMENT'], documentUrls: [offscreenUrl] });
+    return contexts.length > 0;
+  }
+  return false;
+}
+
+async function ensureOffscreen() {
+  if (offscreenPromise) return offscreenPromise;
+  offscreenPromise = (async () => {
+    if (await offscreenExists()) return;
+    await chrome.offscreen.createDocument({
+      url: 'src/pdf/offscreen.html',
+      reasons: ['DOM_PARSER'],
+      justification: 'Extract text from a user-requested PDF with the packaged PDF.js worker.',
+    });
+  })();
+  try { await offscreenPromise; } finally { offscreenPromise = null; }
+}
+
+async function extractDirectPdf(url) {
+  await ensureOffscreen();
+  const response = await chrome.runtime.sendMessage({ target: 'pdf-offscreen', type: 'EXTRACT_PDF', url });
+  if (!response?.ok) throw new Error(response?.error || 'PDF extraction did not return a result');
+  return response.result;
+}
+
+async function findPdfEmbed(tabId) {
+  const results = await chrome.scripting.executeScript({
+    target: { tabId },
+    func: () => {
+      const element = document.querySelector('embed[type="application/pdf" i], object[type="application/pdf" i]');
+      if (!element) return null;
+      const source = element.getAttribute('src') || element.getAttribute('data');
+      return source ? new URL(source, location.href).href : null;
+    },
+  });
+  return results[0]?.result || null;
+}
+
+async function extractHtml(tabId) {
+  const results = await chrome.scripting.executeScript({ target: { tabId }, files: ['src/extract.iife.js'] });
+  const result = results[0]?.result;
+  if (!result) throw new Error('The page did not return an extraction result.');
+  if (!result.text && !(result.tables || []).length && !(result.recordSets || []).length) {
+    throw new Error('No readable text, tables, or records were found on this page.');
+  }
+  return result;
+}
+
+async function analyseActiveTab() {
+  let tab;
+  try {
+    [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.id) throw new Error('No active tab is available.');
+    const restricted = tabUrlError(tab.url || '');
+    if (restricted) throw new Error(restricted);
+    let route = routeExtraction({ url: tab.url });
+    if (route.kind === 'html') {
+      const embedUrl = await findPdfEmbed(tab.id);
+      route = routeExtraction({ url: tab.url, embedUrl });
+    }
+    return route.kind === 'pdf' ? await extractDirectPdf(route.url) : await extractHtml(tab.id);
+  } catch (error) {
+    throw new Error(friendlyAnalysisError(error, tab?.url || ''));
+  }
+}
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('panel/'))) return false;
+  if (message?.type === 'ANALYSE_ACTIVE_TAB') {
+    analyseActiveTab().then((result) => sendResponse({ ok: true, result }))
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
   if (message?.type === 'START_CAPTURE') {
     if (!['pagination', 'infinite-scroll'].includes(message.mode)) {
       sendResponse({ ok: false, error: 'Invalid capture mode' });

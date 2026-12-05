@@ -18,6 +18,9 @@ await build({
   minify: true,
   legalComments: 'eof',
   sourcemap: false,
+  // executeScript resolves this final Promise and returns the extraction directly.
+  // The document guard keeps Node's build-time API probe side-effect free.
+  footer: { js: '\n;globalThis.document && globalThis.location ? Promise.resolve(globalThis.CaseLens.extractPage(globalThis.document, { url: globalThis.location.href })) : globalThis.CaseLens;' },
 });
 
 await mkdir(fromRoot('vendor/pdfjs'), { recursive: true });

@@ -48,15 +48,18 @@ export function extractPage(document, options = {}) {
     const clone = document.cloneNode(true);
     selected = { root: clone.body || clone.documentElement, strategy: 'density', confidence: 'low', warnings: ['empty-main-content-fallback'] };
   }
+  const selectedRoot = selected.root.getRootNode?.();
+  const selectedDocument = selectedRoot?.nodeType === 9 ? selectedRoot : selected.root.ownerDocument;
   const cleaned = stripBoilerplate(selected.root, {
-    document: selected.root.ownerDocument,
+    document: selectedDocument,
     originalDocument: prepared,
     styleOf: options.styleOf,
     rectOf: options.rectOf,
     sourceType: metadata.sourceType,
   });
   const root = cleaned.root;
-  const cleanDocument = root.ownerDocument;
+  const cleanRoot = root.getRootNode?.();
+  const cleanDocument = cleanRoot?.nodeType === 9 ? cleanRoot : root.ownerDocument;
   const tableResult = extractTables(cleanDocument, { root, styleOf: options.styleOf, textBudget: EXTRACTION_LIMITS.maxTextChars });
   const recordResult = detectRecords(cleanDocument, { root, styleOf: options.styleOf, rectOf: options.rectOf, url });
   const structuredRoots = resolveStructuredRoots(cleanDocument, root, [
@@ -84,3 +87,4 @@ export function extractPage(document, options = {}) {
 }
 
 export { Defuddle, Readability, EXTRACTION_LIMITS, validateExtraction, selectMainContent };
+export { routeExtraction, tabUrlError } from './pdf/router.js';

@@ -23,7 +23,12 @@
       <p id="status" role="status">Ready</p>
       <progress id="capture-progress" max="5" value="0" hidden></progress>
     </header>
-    <main id="view"></main>
+    <main id="view">
+      <details id="extraction-preview" hidden>
+        <summary>Metadata and structured rows</summary>
+        <pre id="preview-content"></pre>
+      </details>
+    </main>
     <script src="panel.js"></script>
   </body>
 </html>

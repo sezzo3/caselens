@@ -1,22 +1,86 @@
 const status = document.querySelector('#status');
+const analyse = document.querySelector('#analyse-button');
 const start = document.querySelector('#start-capture');
 const stop = document.querySelector('#stop-capture');
 const mode = document.querySelector('#capture-mode');
 const progress = document.querySelector('#capture-progress');
+const preview = document.querySelector('#extraction-preview');
+const previewContent = document.querySelector('#preview-content');
 
 function capturing(active) {
+  analyse.disabled = active;
   start.disabled = active;
   stop.disabled = !active;
   mode.disabled = active;
   progress.hidden = !active;
 }
 
+function summary(result) {
+  const pages = result.kind === 'html-multipage' ? result.pages : [result];
+  const blocks = pages.reduce((total, page) => total + (page.blocks || []).length, 0);
+  const tables = pages.reduce((total, page) => total + (page.tables || []).length, 0);
+  const recordSets = pages.reduce((total, page) => total + (page.recordSets || []).length, 0);
+  const rows = pages.reduce((total, page) => total + (page.recordSets || []).reduce((sum, set) => sum + set.rows.length, 0), 0);
+  const pageCount = result.kind === 'pdf'
+    ? new Set(result.blocks.map((block) => block.pageNumber)).size
+    : pages.length;
+  const first = pages[0] || {};
+  const strategy = result.kind === 'html-multipage' ? 'multipage' : first.extraction?.strategy || 'unknown';
+  const confidence = first.extraction?.confidence || 'low';
+  const warnings = Array.from(new Set([
+    ...(result.warnings || []),
+    ...pages.flatMap((page) => page.extraction?.warnings || []),
+  ]));
+  const truncated = Boolean(result.truncated || pages.some((page) => page.truncated));
+  return `${strategy}/${confidence}; pages=${pageCount}; blocks=${blocks}; chars=${result.text.length}; tables=${tables}; records=${recordSets} (${rows} rows); truncated=${truncated}; warnings=${warnings.join(', ') || 'none'}`;
+}
+
+function renderExtraction(result) {
+  status.textContent = summary(result);
+  const pages = result.kind === 'html-multipage' ? result.pages : [result];
+  previewContent.textContent = JSON.stringify({
+    url: result.url,
+    kind: result.kind,
+    capture: result.capture,
+    pages: pages.map((page) => ({
+      url: page.url,
+      title: page.title,
+      metadata: page.metadata,
+      analysisHints: page.analysisHints,
+      tables: page.tables,
+      recordSets: page.recordSets,
+    })),
+  }, null, 2);
+  preview.hidden = false;
+}
+
+analyse.addEventListener('click', async () => {
+  analyse.disabled = true;
+  preview.hidden = true;
+  previewContent.textContent = '';
+  status.textContent = 'Analysing active tab…';
+  try {
+    const response = await chrome.runtime.sendMessage({ type: 'ANALYSE_ACTIVE_TAB' });
+    if (!response?.ok) throw new Error(response?.error || 'unknown error');
+    renderExtraction(response.result);
+  } catch (error) {
+    status.textContent = `Analysis failed: ${error.message}`;
+  } finally {
+    analyse.disabled = false;
+  }
+});
+
 start.addEventListener('click', async () => {
   capturing(true);
   status.textContent = 'Capture started';
   const response = await chrome.runtime.sendMessage({ type: 'START_CAPTURE', mode: mode.value });
   capturing(false);
-  status.textContent = response?.ok ? `Capture complete: ${response.result.capture.stopReason || 'complete'}` : `Capture failed: ${response?.error || 'unknown error'}`;
+  if (response?.ok) {
+    renderExtraction(response.result);
+    status.textContent += `; stop=${response.result.capture.stopReason || 'complete'}`;
+  } else {
+    status.textContent = `Capture failed: ${response?.error || 'unknown error'}`;
+  }
 });
 
 stop.addEventListener('click', async () => {

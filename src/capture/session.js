@@ -126,8 +126,8 @@ export class CaptureSession {
   }
 
   async extract() {
-    await this.chrome.scripting.executeScript({ target: { tabId: this.options.tabId }, files: ['src/extract.iife.js'] });
-    return this.execute(() => globalThis.CaseLens.extractPage(document, { url: location.href }));
+    const results = await this.chrome.scripting.executeScript({ target: { tabId: this.options.tabId }, files: ['src/extract.iife.js'] });
+    return results[0]?.result;
   }
 
   waitForComplete() {
