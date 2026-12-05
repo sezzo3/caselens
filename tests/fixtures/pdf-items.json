@@ -1,0 +1,74 @@
+{
+  "pages": [
+    {
+      "pageNumber": 1,
+      "items": [
+        {
+          "str": "CaseLens",
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            50,
+            700
+          ],
+          "hasEOL": false
+        },
+        {
+          "str": " PDF",
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            90,
+            700
+          ],
+          "hasEOL": false
+        },
+        {
+          "str": "First line wrapped",
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            50,
+            680
+          ],
+          "hasEOL": true
+        },
+        {
+          "str": "Next line",
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            50,
+            660
+          ],
+          "hasEOL": false
+        }
+      ]
+    },
+    {
+      "pageNumber": 2,
+      "items": [
+        {
+          "str": "Second page evidence",
+          "transform": [
+            1,
+            0,
+            0,
+            1,
+            50,
+            700
+          ],
+          "hasEOL": true
+        }
+      ]
+    }
+  ]
+}

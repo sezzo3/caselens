@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHTML } from 'linkedom';
 import { loadFixture } from './helpers/load-fixture.mjs';
+
+// F1 regression fixture is exercised through detectRecords and the full pipeline.
 import { detectRecords } from '../src/extract/records.js';
 import { cssSelector, xpathSelector } from '../src/extract/selectors.js';
 
@@ -90,6 +92,18 @@ test('F-C: warnings aggregate from viable candidates outside the top five', () =
   assert.equal(result.previews.length, 5);
   assert.equal(result.previews.some((set) => set.path === '#wide'), false);
   assert.ok(result.warnings.includes('record-column-limit-reached'));
+});
+
+test('F1: bare-text article and div items become single-value record columns', async () => {
+  const fixture = await loadFixture('bare-text-items.html');
+  const result = detectRecords(fixture.document, { root: fixture.document.querySelector('#feed'), ...fixture.adapters });
+  assert.deepEqual(result.recordSets[0].columns, ['value']);
+  assert.deepEqual(result.recordSets[0].rows.map((row) => row.value), [
+    'Alpha posted direct evidence', 'Beta posted direct evidence', 'Gamma posted direct evidence',
+  ]);
+  const divResult = detectRecords(fixture.document, { root: fixture.document.querySelector('#rows'), ...fixture.adapters });
+  assert.equal(divResult.recordSets[0].rows.length, 3);
+  assert.equal(divResult.recordSets[0].rows[2].value, 'Third bare div row');
 });
 
 test('record rows and columns are capped with warnings', () => {

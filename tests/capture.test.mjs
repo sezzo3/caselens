@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseHTML } from 'linkedom';
 import { createCaptureState, identifyPage, reduceCapture } from '../src/capture/session.js';
-import { resolveNextControl } from '../src/capture/next-picker.js';
+import { resolveNextControl, forbidden } from '../src/capture/next-picker.js';
 import { sampleItems, captureScrollPositions, restoreScrollPositions } from '../src/capture/scroll.js';
 import { loadFixture } from './helpers/load-fixture.mjs';
 
@@ -103,6 +103,14 @@ test('Next resolution prefers same-origin rel=next and rejects forbidden control
   const { document } = parseHTML('<html><body><button class="consent-next">Accept and continue</button><a href="https://other.test/next">Next</a></body></html>');
   assert.equal(resolveNextControl(document, { url: 'https://example.test/', picked: document.querySelector('button') }).forbidden, true);
   assert.equal(resolveNextControl(document, { url: 'https://example.test/', picked: document.querySelector('a') }).sameOrigin, false);
+});
+
+test('F2: shared forbidden-control matching checks all labels without loose substring hits', () => {
+  const { document } = parseHTML('<html><body><button id="next" aria-label="Accept cookies" title="Continue">Next</button><button id="safe" class="accepted-format">MyAcceptron next</button></body></html>');
+  assert.equal(forbidden(document.querySelector('#next')), true);
+  assert.equal(forbidden(document.querySelector('#safe')), false);
+  assert.equal(forbidden('next Accept cookies'), true);
+  assert.equal(forbidden('accepted-format MyAcceptron next'), false);
 });
 
 test('scroll samples include first/last ten text and rects and positions restore', () => {

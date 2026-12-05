@@ -1,10 +1,11 @@
 const forbiddenPattern = /(?:^|[\s_:-])(?:cookie|consent|login|log-in|signin|sign-in|subscribe|subscription|accept)(?:$|[\s_:-])/i;
 
-function forbidden(element) {
-  return forbiddenPattern.test([
+export function forbidden(element) {
+  const text = typeof element === 'string' ? element : [
     element.id, element.getAttribute('class'), element.getAttribute('aria-label'),
     element.getAttribute('title'), element.textContent,
-  ].filter(Boolean).join(' '));
+  ].filter(Boolean).join(' ');
+  return forbiddenPattern.test(text);
 }
 
 function disabled(element) {

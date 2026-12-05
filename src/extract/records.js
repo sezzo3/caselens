@@ -107,7 +107,13 @@ function extractItem(item, options) {
     }
     for (const child of children) walk(child, path);
   }
-  for (const child of Array.from(item.children)) walk(child, []);
+  const children = Array.from(item.children);
+  if (!children.length) {
+    const text = visibleText(item, options.styleOf);
+    if (normalizeText(text)) values.set('value', text);
+  } else {
+    for (const child of children) walk(child, []);
+  }
   return values;
 }
 

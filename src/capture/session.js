@@ -1,4 +1,5 @@
 import { serializeExtraction, serializePages } from '../extract/serialize.js';
+import { forbidden } from './next-picker.js';
 
 export const CAPTURE_CAPS = Object.freeze({ maxPages: 5, maxScrolls: 20, maxRows: 500, stagnantIterations: 3, maxChars: 60_000, maxDurationMs: 120_000, navigationTimeoutMs: 15_000 });
 
@@ -168,8 +169,9 @@ export class CaptureSession {
         const href = control.localName === 'a' && control.getAttribute('href') ? new URL(control.getAttribute('href'), location.href).href : null;
         return { href, kind: href ? 'anchor' : 'button', crossOrigin: href ? new URL(href).origin !== location.origin : false,
           disabled: control.disabled || control.hasAttribute('disabled') || control.getAttribute('aria-disabled') === 'true',
-          forbidden: /cookie|consent|login|signin|subscribe|accept/i.test(`${control.className} ${control.textContent}`) };
+          forbiddenText: [control.id, control.getAttribute('class'), control.getAttribute('aria-label'), control.getAttribute('title'), control.textContent].filter(Boolean).join(' ') };
       }, [this.options.pickedSelector || null]);
+      if (next) next.forbidden = forbidden(next.forbiddenText);
       if (next?.forbidden) { await this.update(stop(this.state, 'forbidden-control')); break; }
       await this.update(reduceCapture(this.state, { type: 'next', control: next }));
       if (!this.state.active) break;
