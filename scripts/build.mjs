@@ -48,7 +48,8 @@ if (remoteImport.test(withoutComments)) {
 
 // Defuddle's UMD interop has previously produced an undefined named export.
 // Evaluate the actual IIFE and fail the build unless the default import survived.
-const ExportedDefuddle = vm.runInNewContext(`${bundle}\n;CaseLens.Defuddle;`, Object.create(null));
+const sandbox = Object.assign(Object.create(null), { TextEncoder, TextDecoder, URL });
+const ExportedDefuddle = vm.runInNewContext(`${bundle}\n;CaseLens.Defuddle;`, sandbox);
 if (typeof ExportedDefuddle !== 'function') {
   throw new Error('Built CaseLens.Defuddle is not callable');
 }

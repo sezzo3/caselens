@@ -154,11 +154,11 @@ function makeCandidate(parent, items, originalCount, options) {
   const linkDensity = textLength ? Math.min(1, linkLength / textLength) : 0;
   const shapeUniformity = originalCount ? items.length / originalCount : 0;
   const isBoilerplate = boilerplate(parent);
-  const score = items.length * 100
+  const score = Math.min(items.length, 12) * 100
     + median(textLengths)
     + shapeUniformity * 50
     + aligned.columns.length * 20
-    - linkDensity * 300
+    - linkDensity * 3000
     - (isBoilerplate ? 500 : 0);
   return {
     score,
@@ -205,13 +205,14 @@ function candidates(document, options) {
 
 export function detectRecords(document, options = {}) {
   const ranked = candidates(document, options).sort((a, b) => b.score - a.score);
-  const viable = ranked.filter((candidate) => candidate.score > 0 && candidate.set.columns.length);
+  const viable = ranked.filter((candidate) => candidate.score > 0 && candidate.set.columns.length
+    && !(candidate.set.columns.length === 1 && candidate.set.columns[0] === 'link'));
   const previews = viable.slice(0, MAX_PREVIEWS).map((candidate, index) => {
     candidate.set.id = `r${index}`;
     return candidate.set;
   });
   const warnings = [];
-  for (const candidate of viable.slice(0, MAX_PREVIEWS)) {
+  for (const candidate of viable) {
     for (const warning of candidate.warnings) if (!warnings.includes(warning)) warnings.push(warning);
   }
   return { recordSets: previews.length ? [previews[0]] : [], previews, warnings };

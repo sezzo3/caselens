@@ -63,6 +63,35 @@ test('sparse and duplicate-value columns are removed', () => {
   assert.equal(set.rows.length, 6);
 });
 
+test('F-A: a class-less bare-link list cannot outrank six real cards', async () => {
+  const fixture = await loadFixture('cards.html');
+  const list = fixture.document.createElement('ul');
+  for (let index = 0; index < 20; index += 1) {
+    const item = fixture.document.createElement('li');
+    const link = fixture.document.createElement('a');
+    link.setAttribute('href', `/nav/${index}`);
+    link.textContent = `Navigation ${index}`;
+    item.append(link);
+    list.append(item);
+  }
+  fixture.document.querySelector('main').prepend(list);
+  const result = detectRecords(fixture.document, { styleOf: fixture.styleOf, rectOf: fixture.rectOf, url: fixture.url });
+  assert.equal(result.recordSets[0].path, '#results');
+  assert.equal(result.recordSets[0].itemCount, 6);
+  assert.equal(result.previews.some((set) => set.columns.length === 1 && set.columns[0] === 'link'), false);
+});
+
+test('F-C: warnings aggregate from viable candidates outside the top five', () => {
+  const { document } = parseHTML(`<!doctype html><html><body>
+    ${Array.from({ length: 6 }, (_, group) => `<section>${Array.from({ length: 14 }, (_, row) => `<article><h2>Long ${group}-${row}</h2><p>${'evidence '.repeat(20)}</p></article>`).join('')}</section>`).join('')}
+    <div id="wide" class="sidebar">${Array.from({ length: 3 }, (_, row) => `<article><h2>Title ${row}</h2>${Array.from({ length: 55 }, (_, column) => `<span>value-${row}-${column}</span>`).join('')}</article>`).join('')}</div>
+  </body></html>`);
+  const result = detectRecords(document);
+  assert.equal(result.previews.length, 5);
+  assert.equal(result.previews.some((set) => set.path === '#wide'), false);
+  assert.ok(result.warnings.includes('record-column-limit-reached'));
+});
+
 test('record rows and columns are capped with warnings', () => {
   const wide = parseHTML(`<!doctype html><html><body><div>${
     Array.from({ length: 4 }, (_, row) => `<article><h2>Title ${row}</h2>${Array.from({ length: 55 }, (_, column) => `<span>value-${row}-${column}</span>`).join('')}</article>`).join('')
