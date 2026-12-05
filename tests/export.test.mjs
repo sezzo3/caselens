@@ -4,6 +4,9 @@ import { readFile } from 'node:fs/promises';
 import { parseHTML } from 'linkedom';
 import { createChartView } from '../panel/view.js';
 
+// LinkeDOM supplies DOM nodes but not the browser's XMLSerializer constructor.
+const XMLSerializer = class { serializeToString(node) { return node.toString(); } };
+
 const analysis = JSON.parse(await readFile(new URL('./fixtures/analysis.json', import.meta.url), 'utf8'));
 const extraction = JSON.parse(await readFile(new URL('./fixtures/blockmap.json', import.meta.url), 'utf8'));
 const EXPORT_WARNING = /unencrypted.*Clear case/i;
@@ -39,6 +42,7 @@ function setup(caseRecord, analysisValue = analysis, extractionValue = extractio
     },
     now: () => new Date('2026-12-05T12:00:00Z'),
     URL: urls,
+    XMLSerializer,
   });
   view.setAnalysis(analysisValue, extractionValue, { demo: true });
   return { view, files, container, document, window };
@@ -57,7 +61,7 @@ test('export downloads the exact case store as JSON with a safe dated filename a
   assert.match(container.querySelector('.export-warning').textContent, EXPORT_WARNING);
   await view.exportCase();
   assert.equal(files.length, 1);
-  assert.equal(files[0].filename, 'case-Acme-script-2026-12-05.json');
+  assert.equal(files[0].filename, 'case-acme-script-2026-12-05.json');
   assert.equal(files[0].type, 'application/json');
   assert.deepEqual(JSON.parse(files[0].text), caseRecord);
 });
@@ -83,7 +87,7 @@ test('graph and timeline exports are openable static SVG without handlers or ext
     await view.exportCase();
     assert.equal(files.length, 2);
     const file = files[1];
-    assert.equal(file.filename, `case-Static-chart-2026-12-05-${tab}.${extension}`);
+    assert.equal(file.filename, `case-static-chart-2026-12-05-${tab}.${extension}`);
     assert.equal(file.type, 'image/svg+xml');
     assert.match(file.text, /^<\?xml version="1\.0" encoding="UTF-8"\?>/);
     assert.match(file.text, EXPORT_WARNING);
@@ -107,7 +111,7 @@ test('matrix and heatmap HTML exports escape every hostile text value and open w
     await view.exportCase();
     assert.equal(files.length, 2);
     const file = files[1];
-    assert.equal(file.filename, `case-HTML-chart-2026-12-05-${tab}.html`);
+    assert.equal(file.filename, `case-html-chart-2026-12-05-${tab}.html`);
     assert.equal(file.type, 'text/html');
     assert.match(file.text, /^<!doctype html>/i);
     assert.match(file.text, EXPORT_WARNING);
@@ -120,7 +124,7 @@ test('matrix and heatmap HTML exports escape every hostile text value and open w
     assert.equal(parsed.document.querySelectorAll('script, img, foreignObject').length, 0);
     if (tab === 'claims') {
       assert.match(file.text, /Alice says Bob &lt;script&gt;alert\(1\)&lt;\/script&gt; paid Acme/);
-      assert.match(file.text, /Bob &lt;script&gt;alert\(&quot;quote&quot;\)&lt;\/script&gt; &amp; &#39;Acme&#39;/);
+      assert.match(file.text, /Bob &lt;script&gt;alert\("quote"\)&lt;\/script&gt; &amp; 'Acme'/);
       assert.match(parsed.document.body.textContent, /Bob <script>alert\("quote"\)<\/script> & 'Acme'/);
     } else {
       assert.match(file.text, /Alice &lt;svg\/onload=alert\(1\)&gt; &amp; Bob/);

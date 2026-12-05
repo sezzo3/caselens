@@ -1,0 +1,8 @@
+{
+  "blocks": [
+    {"id":"b0","text":"Alice met Bob in January."},
+    {"id":"b1","text":"Alice joined Acme in 2025."},
+    {"id":"b2","text":"Bob financed Acme with a transfer."},
+    {"id":"b3","text":"The meeting was in Paris."}
+  ]
+}

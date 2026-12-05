@@ -1,10 +1,52 @@
-CaseLens is a Manifest V3 Chrome extension that scrapes web pages on demand, extracts case-relevant entities, claims and events with a user-selected AI provider, and presents interactive evidence charts; to install the development build, open `chrome://extensions`, enable Developer mode, choose Load unpacked, and select the `caselens/` directory. Licence TBD.
+# CaseLens
+
+CaseLens is a Manifest V3 Chrome extension for turning a web page into an evidence-backed case view. It extracts page content on demand, sends the bounded text to your chosen AI provider, and charts the validated entities, relations, events and claims.
+
+## Install
+
+1. Run `npm install` and `npm run build`.
+2. Open `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked**.
+3. Select this `caselens/` directory.
+
+Licence TBD.
+
+## Choose a provider
+
+Open **Provider options** in the panel. Choose LLMGate, OpenRouter, ChatGPT (OpenAI), Claude (Anthropic), Local, or Custom OpenAI-compatible, then enter the model and any required API key. Local and Custom also accept a base URL; the local default is `http://127.0.0.1:11434/v1` for Ollama. Settings are stored in `chrome.storage.local`. Hosted providers receive the extracted page text when you analyse a page.
+
+Remote-over-SSH settings are present in the options UI, but its companion bridge is not included in the Phase 3 build.
+
+## Analyse and read charts
+
+Open a page and click **Analyse this page**. Ordinary analysis is single-page and read-only. The result shows extraction strategy, confidence, size, truncation and warnings, plus a metadata/structured-row preview.
+
+Use the panel tabs to inspect:
+
+- **Entities:** relationship graph, with node size based on mentions.
+- **Timeline:** events ordered by date, with unknown dates last.
+- **Claims:** stance matrix by maker and subject.
+- **Correlations:** entity co-mentions in shared extraction blocks.
+- **Raw JSON:** the validated analysis as literal text.
+
+Hover or focus chart marks/cells to see evidence quotes. When no live analysis is loaded, the panel shows clearly labelled demo data from packaged `panel/demo/` fixtures; demo values are not presented as a live page analysis.
+
+## Export a case
+
+Select a case and click **Export case**. CaseLens downloads `case-<name>-<date>.json` containing the complete stored case, including entities, relations, events, claims and analysis provenance. The active Entities or Timeline tab also downloads a static SVG; Claims or Correlations also downloads a static HTML table with evidence. Raw JSON exports only the case JSON.
+
+Exports are unencrypted and are not removed by **Clear case**. SVG exports contain no scripts, event handlers, external references or `foreignObject`; HTML exports use a `default-src 'none'` CSP and no scripts.
 
 ## Optional bounded capture
 
-Ordinary analysis is single-page and read-only. Only **Start capture** enables Next-page navigation or native infinite scrolling; Stop cancels the session. Pagination is capped at five pages, infinite scrolling at 20 scrolls/500 harvested rows/three unchanged samples, and all captured pages share one 60,000-character serialization budget. Capture stops on repeated URLs/content, disabled or missing Next controls, cross-origin targets, URL/tab changes, or cancellation. No consent, login, or subscription control is activated, no synthetic events or network interception are used, and scrolling may trigger page-initiated network activity. Scroll positions are restored when infinite-scroll capture ends.
+Use **Start capture** only when you want more than the current page:
 
-## Active-tab analysis and PDFs
+- **Next pages:** up to five pages, stopping on repeated content, unavailable/disabled Next, cross-origin targets or cancellation.
+- **Infinite scroll:** up to 20 scrolls, 500 harvested rows or three unchanged samples, with scroll restoration.
 
-Click **Analyse this page** for read-only extraction of the active tab. CaseLens injects its packaged extractor into ordinary HTML pages; direct `.pdf` URLs, PDF responses, and explicit PDF embeds are routed to one reusable offscreen document backed by the packaged PDF.js worker. Results show strategy/confidence, page/block/character/table/record counts, truncation and warnings, with a collapsible metadata and structured-row preview. PDF text is capped at 100 pages and the same 60,000-character budget. Scanned PDFs return `no-text-layer-ocr-not-supported`; OCR is not attempted, and Chrome's internal PDF viewer DOM is never scraped. Local `file:` pages and PDFs require **Allow access to file URLs** for CaseLens in `chrome://extensions`. Browser-internal pages and the Chrome Web Store cannot be analysed.
+All pages share one 60,000-character budget. **Stop** cancels capture. No consent, login or subscription control is activated. Scrolling can trigger page-initiated network activity.
 
+## PDFs and restricted pages
+
+Direct PDF URLs, PDF responses and explicit PDF embeds use the packaged PDF.js worker. Text extraction is capped at 100 pages and the shared character budget. Scanned PDFs return `no-text-layer-ocr-not-supported`; OCR is not attempted.
+
+Local `file:` pages and PDFs require **Allow access to file URLs** for CaseLens in `chrome://extensions`. Browser-internal pages and the Chrome Web Store cannot be analysed.
