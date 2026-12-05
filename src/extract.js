@@ -88,3 +88,7 @@ export function extractPage(document, options = {}) {
 
 export { Defuddle, Readability, EXTRACTION_LIMITS, validateExtraction, selectMainContent };
 export { routeExtraction, tabUrlError } from './pdf/router.js';
+// Keep Phase 2 modules in the packaged runtime; no remote imports or CDN code.
+export { chat, resolveProvider, resolveProviderEndpoint } from './providers.js';
+export { ANALYSIS_LIMITS, MAX_RAW_RESPONSE_BYTES, validateAnalysis } from './schema.js';
+export { SYSTEM_PROMPT, buildAnalysisPrompt } from './prompts.js';
