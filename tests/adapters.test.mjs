@@ -66,3 +66,20 @@ test('co-mentions count unique entity pairs sharing mapped evidence blocks', () 
   assert.equal(pair('e1', 'e2').evidence[0].text, extraction.blocks[0].text);
   assert.equal(toCoMentions(analysis, { blocks: [{ id: 'other', text: 'unmatched' }] }).cells.length, 0);
 });
+
+test('co-mention pair keys remain distinct for opaque ids containing delimiters', () => {
+  const anchor = (block_id, quote) => ({ block_id, quote, note: '' });
+  const entity = (id, block_id, quote) => ({
+    id, name: id, type: 'other', aliases: [], confidence: 1, mentions: 1,
+    evidence_spans: [anchor(block_id, quote)],
+  });
+  const opaque = {
+    entities: [
+      entity('a', 'b0', 'Alice met Bob'), entity('b\0c', 'b0', 'Alice met Bob'),
+      entity('a\0b', 'b1', 'Alice joined Acme'), entity('c', 'b1', 'Alice joined Acme'),
+    ],
+  };
+  const heat = toCoMentions(opaque, extraction);
+  assert.equal(heat.cells.length, 2);
+  assert.deepEqual(heat.cells.map((cell) => cell.count), [1, 1]);
+});
