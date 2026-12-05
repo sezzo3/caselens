@@ -95,6 +95,16 @@ test('OpenAI-compatible chat builds bounded requests without tools and parses co
   assert.equal(Object.hasOwn(body, 'tools'), false);
 });
 
+test('P2 OpenAI-compatible multipart assistant content is joined like Anthropic blocks', async () => {
+  const response = new Response(JSON.stringify({ choices: [{ message: { content: [
+    { type: 'text', text: '{"entities":' }, { type: 'text', text: '[]}' },
+  ] } }] }), { status: 200, headers: { 'content-type': 'application/json' } });
+  const result = await chat(resolveProvider('openai'), {
+    model: 'gpt-test', messages: [], fetchImpl: mockFetch(response, []),
+  });
+  assert.equal(result, '{"entities":[]}');
+});
+
 test('OpenRouter adds only its required referral headers', async () => {
   const calls = [];
   await chat(resolveProvider('openrouter'), {

@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { analyse, buildPageFacts } from '../src/llm.js';
+
+const extraction = () => ({
+  url: 'https://example.test/story', canonicalUrl: 'https://example.test/story',
+  title: 'Story', publishedAt: '2025-01-02', sourceType: 'news',
+  blocks: [{ id: 'b0', text: 'Alice met Bob in Paris on 2025-01-02.' }],
+  analysisHints: { entities: [] },
+});
+const modelAnalysis = () => ({
+  entities: [
+    { id: 'e1', name: 'Alice', type: 'person', aliases: [], confidence: 0.9, mentions: 2,
+      evidence_spans: [{ block_id: 'b0', quote: 'Alice met Bob', note: '' }] },
+    { id: 'e2', name: 'Bob', type: 'person', aliases: [], confidence: 0.8, mentions: 1,
+      evidence_spans: [{ block_id: 'b0', quote: 'Alice met Bob', note: '' }] },
+  ],
+  relations: [], events: [], claims: [],
+});
+const jsonResponse = (analysis = modelAnalysis(), multipart = false) => new Response(JSON.stringify({
+  choices: [{ message: { content: multipart
+    ? [{ type: 'text', text: JSON.stringify(analysis).slice(0, 20) }, { type: 'text', text: JSON.stringify(analysis).slice(20) }]
+    : JSON.stringify(analysis) } }],
+}), { status: 200, headers: { 'content-type': 'application/json' } });
+const settings = (provider = 'openai') => ({ provider, apiKey: 'test-only-key', model: 'test-model' });
+
+function fetchScript(steps, calls = []) {
+  return async (url, options) => {
+    calls.push({ url, options, body: JSON.parse(options.body) });
+    const step = steps[Math.min(calls.length - 1, steps.length - 1)];
+    if (step instanceof Error) throw step;
+    return typeof step === 'function' ? step() : step;
+  };
+}
+
+test('page_facts are derived only from extractor metadata for SW assembly', () => {
+  assert.deepEqual(buildPageFacts(extraction()), {
+    url: 'https://example.test/story', title: 'Story', published_at: '2025-01-02', source_type: 'news',
+  });
+  assert.deepEqual(buildPageFacts({ url: 'https://example.test', title: null }), {
+    url: 'https://example.test', title: '', published_at: '', source_type: 'other',
+  });
+});
+
+test('analyse strips fences, requests JSON without tools and validates evidence', async () => {
+  const calls = [];
+  const fenced = new Response(JSON.stringify({ choices: [{ message: {
+    content: '```json\n' + JSON.stringify(modelAnalysis()) + '\n```',
+  } }] }), { status: 200 });
+  const result = await analyse(extraction().blocks[0].text, extraction(), settings(), {
+    fetchImpl: fetchScript([fenced], calls),
+  });
+  assert.deepEqual(result, modelAnalysis());
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].body.response_format, { type: 'json_object' });
+  assert.equal(Object.hasOwn(calls[0].body, 'tools'), false);
+  assert.match(calls[0].body.messages[1].content, /UNTRUSTED PAGE DATA [a-f0-9]{32}/);
+});
+
+test('analyse retries network failures twice and then succeeds', async () => {
+  const calls = [];
+  const result = await analyse('Alice met Bob', extraction(), settings('local'), {
+    fetchImpl: fetchScript([new TypeError('fetch failed'), new TypeError('ECONNREFUSED'), jsonResponse()], calls),
+  });
+  assert.deepEqual(result, modelAnalysis());
+  assert.equal(calls.length, 3);
+});
+
+test('analyse makes exactly one validation repair round-trip', async () => {
+  const calls = [];
+  const invalid = new Response(JSON.stringify({ choices: [{ message: { content: '{"entities":[]}' } }] }), { status: 200 });
+  const result = await analyse('Alice met Bob', extraction(), settings(), {
+    fetchImpl: fetchScript([invalid, jsonResponse()], calls),
+  });
+  assert.deepEqual(result, modelAnalysis());
+  assert.equal(calls.length, 2);
+  const repair = calls[1].body.messages.at(-1);
+  assert.equal(repair.role, 'user');
+  assert.match(repair.content, /your JSON failed:/i);
+  assert.match(repair.content, /return corrected JSON only/i);
+  const badRepair = fetchScript([
+    new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }), { status: 200 }),
+    new Response(JSON.stringify({ choices: [{ message: { content: 'still bad' } }] }), { status: 200 }),
+  ]);
+  await assert.rejects(() => analyse('Alice met Bob', extraction(), settings(), { fetchImpl: badRepair }), /validation|JSON/i);
+});
+
+test('LLMGate 404 retries glm-5.3 and 429 has a rate-limit message', async () => {
+  const calls = [];
+  const result = await analyse('Alice met Bob', extraction(), {
+    provider: 'llmgate', apiKey: 'test-only-key', model: 'removed-model',
+  }, { fetchImpl: fetchScript([new Response('gone', { status: 404 }), jsonResponse()], calls) });
+  assert.deepEqual(result, modelAnalysis());
+  assert.equal(calls[0].body.model, 'removed-model');
+  assert.equal(calls[1].body.model, 'glm-5.3');
+  await assert.rejects(() => analyse('Alice met Bob', extraction(), {
+    provider: 'llmgate', apiKey: 'test-only-key', model: 'test-model',
+  }, { fetchImpl: fetchScript([new Response('busy', { status: 429 })]) }), /rate.limit/i);
+});
+
+test('provider HTTP and connection errors map to actionable messages', async () => {
+  for (const provider of ['openrouter', 'openai']) {
+    await assert.rejects(() => analyse('Alice met Bob', extraction(), settings(provider), {
+      fetchImpl: fetchScript([new Response('missing', { status: 404 })]),
+    }), /unknown model.*https:\/\//i);
+    await assert.rejects(() => analyse('Alice met Bob', extraction(), settings(provider), {
+      fetchImpl: fetchScript([new Response('denied', { status: 401 })]),
+    }), /key|billing/i);
+  }
+  await assert.rejects(() => analyse('Alice met Bob', extraction(), settings('local'), {
+    fetchImpl: fetchScript([new TypeError('fetch failed')]),
+  }), /local server running.*Ollama.*LM Studio/i);
+  await assert.rejects(() => analyse('Alice met Bob', extraction(), {
+    provider: 'ssh', model: 'remote-model', tunnelPort: 45678,
+  }, { fetchImpl: fetchScript([new TypeError('fetch failed')]) }), /SSH tunnel not connected.*bridge running/i);
+});
+
+test('hosted providers reject a missing key before any fetch', async () => {
+  let called = false;
+  await assert.rejects(() => analyse('Alice met Bob', extraction(), {
+    provider: 'openai', model: 'gpt-test', apiKey: '',
+  }, { fetchImpl: async () => { called = true; } }), /Set your LLM key in options/i);
+  assert.equal(called, false);
+});
+
+test('256 KiB responses abort while streaming rather than buffering unbounded data', async () => {
+  let cancelled = false;
+  let sent = 0;
+  const body = new ReadableStream({
+    pull(controller) {
+      if (sent === 2) return;
+      sent += 1;
+      controller.enqueue(new Uint8Array(200 * 1024).fill(32));
+    },
+    cancel() { cancelled = true; },
+  });
+  await assert.rejects(() => analyse('Alice met Bob', extraction(), settings(), {
+    fetchImpl: fetchScript([new Response(body, { status: 200 })]),
+  }), /256 KiB/i);
+  assert.equal(cancelled, true);
+});

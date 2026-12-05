@@ -1,4 +1,5 @@
 import { CaptureSession } from './capture/session.js';
+import { analyse, buildPageFacts } from './llm.js';
 import { routeExtraction, tabUrlError, friendlyAnalysisError } from './pdf/router.js';
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -61,7 +62,7 @@ async function extractHtml(tabId) {
   return result;
 }
 
-async function analyseActiveTab() {
+async function extractActiveTab() {
   let tab;
   try {
     [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -77,6 +78,16 @@ async function analyseActiveTab() {
   } catch (error) {
     throw new Error(friendlyAnalysisError(error, tab?.url || ''));
   }
+}
+
+async function analyseActiveTab() {
+  const extraction = await extractActiveTab();
+  const settings = await chrome.storage.local.get(['provider', 'apiKey', 'model', 'baseUrl', 'ssh', 'tunnelPort']);
+  const modelAnalysis = await analyse(extraction.text, extraction, {
+    ...settings, provider: settings.provider || 'llmgate',
+  });
+  // Model assertions can never supply page_facts; only extractor metadata is used.
+  return { extraction, analysis: { ...modelAnalysis, page_facts: buildPageFacts(extraction) } };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

@@ -1,3 +1,5 @@
+import { MAX_RAW_RESPONSE_BYTES } from './schema.js';
+
 const PRESETS = Object.freeze({
   llmgate: Object.freeze({
     baseUrl: 'https://api.llmgate.co/v1',
@@ -75,13 +77,49 @@ export function resolveProviderEndpoint(baseUrl, api = 'openai') {
 }
 
 function requireContent(value) {
-  if (typeof value !== 'string') throw new Error('Malformed provider response: missing assistant content');
-  return value;
+  const content = Array.isArray(value)
+    ? value.filter((part) => part?.type === 'text' && typeof part.text === 'string')
+      .map((part) => part.text).join('')
+    : value;
+  if (typeof content !== 'string') throw new Error('Malformed provider response: missing assistant content');
+  return content;
+}
+
+async function readBoundedResponse(response) {
+  if (!response.body?.getReader) {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > MAX_RAW_RESPONSE_BYTES) {
+      throw new Error('Provider response exceeds the 256 KiB limit');
+    }
+    return text;
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_RAW_RESPONSE_BYTES) {
+      await reader.cancel('256 KiB response cap');
+      throw new Error('Provider response exceeds the 256 KiB limit');
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(bytes);
 }
 
 async function parseResponse(response) {
   if (!response.ok) throw new Error(`Provider request failed with HTTP ${response.status}`);
-  return response.json();
+  const raw = await readBoundedResponse(response);
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new Error('Malformed provider response: invalid JSON');
+  }
 }
 
 /** Common internal chat interface. Deliberately has no tools/function-call option. */

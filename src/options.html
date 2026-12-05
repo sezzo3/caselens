@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CaseLens options</title>
+  <style>
+    body { max-width: 44rem; margin: 2rem auto; padding: 0 1rem; font: 16px system-ui; color: #e6edf3; background: #0d1117; }
+    label { display: block; margin: 1rem 0; } input, select, button { display: block; box-sizing: border-box; width: 100%; padding: .55rem; margin-top: .3rem; }
+    fieldset { border: 1px solid #30363d; } .warning { color: #f0b72f; } button { cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>CaseLens options</h1>
+  <p id="privacy-warning" class="warning">Your API key is stored locally in this browser profile. Keys are sent only to the selected provider endpoint. SSH passwords and key passphrases are never saved.</p>
+  <form id="options-form">
+    <label>Provider
+      <select id="provider">
+        <option value="llmgate">LLMGate</option><option value="openrouter">OpenRouter</option>
+        <option value="openai">ChatGPT (OpenAI)</option><option value="anthropic">Claude (Anthropic)</option>
+        <option value="local">Local (Ollama, LM Studio…)</option><option value="ssh">Remote over SSH</option>
+        <option value="custom">Custom OpenAI-compatible</option>
+      </select>
+    </label>
+    <label id="key-field">API key <input id="api-key" type="password" autocomplete="off"></label>
+    <label>Model <input id="model" required></label>
+    <label id="base-url-field" hidden>Base URL <input id="base-url" type="url" placeholder="http://127.0.0.1:11434/v1"></label>
+    <fieldset id="ssh-fields" hidden><legend>Remote over SSH</legend>
+      <p>The remote AI endpoint receives page content. Use the local bridge to open the tunnel.</p>
+      <label>SSH host <input id="ssh-host"></label><label>SSH port <input id="ssh-port" type="number" value="22" min="1" max="65535"></label>
+      <label>Username <input id="ssh-user"></label><label>Auth mode <select id="ssh-auth"><option value="agent">Agent key</option><option value="keyfile">Key file path</option><option value="password">Password (never saved)</option></select></label>
+      <label>Key file path <input id="ssh-key-path"></label><label>Remote AI port <input id="ssh-remote-port" type="number" value="11434" min="1" max="65535"></label>
+    </fieldset>
+    <button type="submit">Save options</button>
+  </form>
+  <p id="options-status" role="status"></p>
+  <script type="module" src="options.js"></script>
+</body>
+</html>

@@ -35,6 +35,12 @@ function summary(result) {
   return `${strategy}/${confidence}; pages=${pageCount}; blocks=${blocks}; chars=${result.text.length}; tables=${tables}; records=${recordSets} (${rows} rows); truncated=${truncated}; warnings=${warnings.join(', ') || 'none'}`;
 }
 
+function renderAnalysis(result) {
+  status.textContent = `Analysis complete: ${result.analysis.entities.length} entities, ${result.analysis.events.length} events, ${result.analysis.claims.length} claims. ${summary(result.extraction)}`;
+  previewContent.textContent = JSON.stringify(result.analysis, null, 2);
+  preview.hidden = false;
+}
+
 function renderExtraction(result) {
   status.textContent = summary(result);
   const pages = result.kind === 'html-multipage' ? result.pages : [result];
@@ -62,13 +68,15 @@ analyse.addEventListener('click', async () => {
   try {
     const response = await chrome.runtime.sendMessage({ type: 'ANALYSE_ACTIVE_TAB' });
     if (!response?.ok) throw new Error(response?.error || 'unknown error');
-    renderExtraction(response.result);
+    response.result.analysis ? renderAnalysis(response.result) : renderExtraction(response.result);
   } catch (error) {
     status.textContent = `Analysis failed: ${error.message}`;
   } finally {
     analyse.disabled = false;
   }
 });
+
+document.querySelector('#options-button').addEventListener('click', () => chrome.runtime.openOptionsPage());
 
 start.addEventListener('click', async () => {
   capturing(true);
