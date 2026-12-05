@@ -10,12 +10,18 @@
     <header>
       <h1>CaseLens</h1>
       <div class="controls">
-        <select id="case-selector" aria-label="Case">
-          <option value="">Select a case</option>
-        </select>
+        <select id="case-selector" aria-label="Case"><option value="">Select a case</option></select>
         <button id="analyse-button" type="button">Analyse this page</button>
       </div>
+      <fieldset id="capture-controls">
+        <legend>Optional capture</legend>
+        <label>Mode <select id="capture-mode"><option value="pagination">Next pages (max 5)</option><option value="infinite-scroll">Infinite scroll (max 20)</option></select></label>
+        <button id="start-capture" type="button">Start capture</button>
+        <button id="stop-capture" type="button" disabled>Stop</button>
+        <small>Opt-in only. 60,000 shared characters; 500 rows. Scrolling can trigger page-initiated network activity.</small>
+      </fieldset>
       <p id="status" role="status">Ready</p>
+      <progress id="capture-progress" max="5" value="0" hidden></progress>
     </header>
     <main id="view"></main>
     <script src="panel.js"></script>
