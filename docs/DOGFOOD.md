@@ -1,11 +1,11 @@
 # CaseLens v0.1.0 manual Chrome dogfood
 
-**Owner: Sezgin. Status: NOT RUN.** Atlas prepared these instructions only; no browser session or tag is authorized by this document. Use public, non-sensitive pages. Do not put keys/tokens in screenshots or bug logs. A failed step is a finding, not permission to change source code during this docs task.
+**Owner: project maintainer. Status: NOT RUN.** Atlas prepared these instructions only; no browser session or tag is authorized by this document. Use public, non-sensitive pages. Do not put keys/tokens in screenshots or bug logs. A failed step is a finding, not permission to change source code during this docs task.
 
 ## 1. Load unpacked and record the baseline
 
-- [ ] In Terminal, run `cd /Users/sezginb/caselens`, `npm ci`, `npm run build`.
-- [ ] Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, choose `/Users/sezginb/caselens`.
+- [ ] In Terminal, run `cd caselens`, `npm ci`, `npm run build`.
+- [ ] Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, choose the `caselens` directory.
 - [ ] Record Chrome version, OS, extension version, extension ID and `git rev-parse --short HEAD` in the run log below.
 - [ ] Verify the extension card/icon appears without load errors. Pin CaseLens in the toolbar, open an ordinary web page, click its icon and verify the side panel opens. Do not analyse `chrome://extensions` itself.
 
@@ -40,7 +40,7 @@
 
 - [ ] Stop any old bridge on port 8765 first if necessary. From the root run `npm ci --prefix bridge`.
 - [ ] Put the exact extension ID from its Chrome card into local `bridge/extension-id.txt` using an editor. If `bridge/mcp.json` does not exist, create it as `{"mcpServers":{}}` for a connection-only test, or copy `bridge/mcp.json.example` and deliberately configure a trusted MCP server with a safe allowed directory. Do not overwrite existing user config or use the example's placeholder path unchanged.
-- [ ] Run `node bridge/server.js` from `/Users/sezginb/caselens` and leave it running. Read the first-run message: a token is created in owner-only `bridge/.token`, **not printed**. On subsequent runs no creation message is expected. Read the file locally; do not paste it into this checklist.
+- [ ] Run `node bridge/server.js` from the `caselens` repo root and leave it running. Read the first-run message: a token is created in owner-only `bridge/.token`, **not printed**. On subsequent runs no creation message is expected. Read the file locally; do not paste it into this checklist.
 - [ ] In options enable **MCP bridge**, set port 8765, paste the token into its masked field and Save. Reopen the panel or click **Reconnect**. Verify its status indicator is connected; record the exact status or friendly failure. Empty MCP configuration should connect with no tools, not invent tools.
 - [ ] If a trusted tool is configured, expand MCP tools, Refresh, select one harmless read-only call and supply JSON-object arguments. Review tool call; verify server/tool/canonical editable args. Reject first, then review and **Confirm once**. Repeat review of the same call: fresh confirmation is required. Do not run a destructive tool for this test.
 - [ ] Optional SSH (only with a server you control): configure Remote over SSH, agent auth if available, remote AI port/model. Open the tunnel, inspect the separate connection card, independently verify the first-use fingerprint before confirming, refresh status, close. Never approve an unknown/changed key to make the test pass. If unavailable mark SSH NOT RUN, not PASS.

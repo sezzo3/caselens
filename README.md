@@ -9,13 +9,13 @@ This is the v0.1.0 candidate, not a published release. There is no Chrome Web St
 Use a current desktop Chrome with side-panel support and Node.js 20+ for development and the optional bridge.
 
 ```sh
-cd /Users/sezginb/caselens
+cd caselens
 npm ci
 npm run build
 ```
 
 1. Open `chrome://extensions` and enable **Developer mode**.
-2. Click **Load unpacked** and select `/Users/sezginb/caselens` (the directory containing `manifest.json`, not `src/`).
+2. Click **Load unpacked** and select the `caselens` directory (the one containing `manifest.json`, not `src/`).
 3. Pin CaseLens from Chrome's Extensions menu if desired. Click its toolbar action to open the side panel on an ordinary HTTP(S) page.
 4. After updating files, rebuild when necessary and click **Reload** on the extension card. Reopen the panel.
 
@@ -88,7 +88,7 @@ The Node bridge is needed only for user-invoked MCP tools or remote-AI-over-SSH,
 2. Install its dependencies and create a local MCP config:
 
    ```sh
-   cd /Users/sezginb/caselens
+   cd caselens
    npm ci --prefix bridge
    cp bridge/mcp.json.example bridge/mcp.json
    # Edit bridge/mcp.json before starting; see below.
