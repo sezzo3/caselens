@@ -8,10 +8,11 @@
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'; base-uri 'none'" },
   "action": {
-    "default_title": "CaseLens"
+    "default_title": "CaseLens",
+    "default_icon": { "16": "assets/icon16.png", "32": "assets/icon32.png", "48": "assets/icon48.png", "128": "assets/icon128.png" }
   },
   "background": { "service_worker": "src/sw.js", "type": "module" },
   "side_panel": { "default_path": "panel/index.html" },
   "options_ui": { "page": "src/options.html", "open_in_tab": true },
-  "icons": { "128": "assets/icon128.png" }
+  "icons": { "16": "assets/icon16.png", "32": "assets/icon32.png", "48": "assets/icon48.png", "128": "assets/icon128.png" }
 }
