@@ -1,5 +1,4 @@
 import { toEntityGraph, toTimeline, toClaimMatrix, toCoMentions } from '../src/adapters.js';
-import { getCase } from '../src/store.js';
 import { render as renderGraph } from './charts/graph.js';
 import { render as renderTimeline } from './charts/timeline.js';
 import { render as renderMatrix } from './charts/matrix.js';
@@ -56,6 +55,7 @@ export function createChartView(container, options = {}) {
   const exportWarning = textElement(document, 'p', 'export-warning', EXPORT_WARNING);
   const exportStatus = textElement(document, 'p', 'export-status', '');
   exportStatus.setAttribute('role', 'status');
+  let caseSnapshot = null;
   let analysis = null;
   let extraction = null;
   let active = 'entities';
@@ -113,6 +113,7 @@ export function createChartView(container, options = {}) {
 
   function setAnalysis(value, blocks, options = {}) {
     revision += 1;
+    caseSnapshot = null;
     analysis = value;
     extraction = blocks;
     provenance.classList.toggle('demo', Boolean(options.demo));
@@ -120,6 +121,13 @@ export function createChartView(container, options = {}) {
       ? 'DEMO DATA — canned fixture for chart development; not a live page analysis.'
       : 'Live validated analysis — all chart values come through the analysis adapters.';
     renderActive();
+  }
+
+  function setCase(record, blocks) {
+    const snapshot = structuredClone(record);
+    setAnalysis(snapshot, structuredClone(blocks));
+    caseSnapshot = snapshot;
+    provenance.textContent = `Case: ${snapshot.name} — ${snapshot.analyses.length} saved analyses. Evidence quotes only.`;
   }
 
   async function showDemo() {
@@ -157,26 +165,26 @@ export function createChartView(container, options = {}) {
     exportButton.disabled = true;
     exportStatus.textContent = 'Preparing export…';
     try {
-      const caseId = options.caseId || document.querySelector('#case-selector')?.value;
-      if (!caseId) throw new Error('Select a case before exporting.');
-      const caseRecord = await (options.getCase || getCase)(caseId);
+      if (!caseSnapshot) throw new Error('Select a real case before exporting; demo data is separate.');
+      const caseRecord = caseSnapshot;
+      const exportedAnalysis = analysis;
+      const exportedExtraction = extraction;
+      const exportedTab = active;
+      const svg = chartHost.querySelector('svg');
+      const svgText = svg ? serializeSvg(svg, { XMLSerializer }) : null;
       const date = (options.now ? options.now() : new Date()).toISOString().slice(0, 10);
       const basename = `case-${sanitizeCaseName(caseRecord.name)}-${date}`;
       await downloadText(`${basename}.json`, serializeCase(caseRecord), 'application/json');
-      if (active === 'entities' || active === 'timeline') {
-        const svg = chartHost.querySelector('svg');
-        if (!svg) throw new Error('The active chart has no SVG to export.');
-        await downloadText(`${basename}-${active}.svg`, serializeSvg(svg, {
-          XMLSerializer,
-        }), 'image/svg+xml');
+      if ((exportedTab === 'entities' || exportedTab === 'timeline') && svgText) {
+        await downloadText(`${basename}-${exportedTab}.svg`, svgText, 'image/svg+xml');
       }
-      if (active === 'claims') {
-        await downloadText(`${basename}-claims.html`, serializeMatrixHtml(analysis, {
+      if (exportedTab === 'claims') {
+        await downloadText(`${basename}-claims.html`, serializeMatrixHtml(exportedAnalysis, {
           document, XMLSerializer,
         }), 'text/html');
       }
-      if (active === 'correlations') {
-        await downloadText(`${basename}-correlations.html`, serializeHeatmapHtml(analysis, extraction, {
+      if (exportedTab === 'correlations') {
+        await downloadText(`${basename}-correlations.html`, serializeHeatmapHtml(exportedAnalysis, exportedExtraction, {
           document, XMLSerializer,
         }), 'text/html');
       }
@@ -203,7 +211,7 @@ export function createChartView(container, options = {}) {
   container.append(provenance, tabs, exportButton, exportWarning, exportStatus, chartHost);
   renderActive();
   return {
-    setAnalysis, showDemo, selectTab, exportCase,
+    setAnalysis, setCase, showDemo, selectTab, exportCase,
     destroy() {
       cleanup();
       observer?.disconnect();

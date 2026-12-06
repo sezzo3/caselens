@@ -43,7 +43,7 @@ Read the privacy warnings in the actual [options page](src/options.html):
 - Keys go only to the selected provider endpoint; bridge pairing tokens go only to the loopback bridge. Hosted providers, and the remote AI endpoint reached through SSH, receive the page context you approve. Their retention policies are outside CaseLens's control.
 - SSH passwords and key passphrases are entered in the panel and held in memory, never saved. Prefer SSH-agent authentication.
 - The optional passphrase is a UI-convenience lock only, using salted SHA-256 and failed-attempt backoff. It does not encrypt keys or stop someone with browser-profile access.
-- Live analysis/extraction is held in panel/service-worker memory; capture results are also stored locally. The case-store API persists structured findings and evidence, not full raw page text by default. **The current panel does not yet connect successful analyses to that case-store API**; see limitations below.
+- Raw live extraction is held in panel/service-worker memory; capture results are also stored locally. Successful analyses persist merged structured findings, page URL/title and namespaced evidence quotes in the active case, not full raw page text.
 
 ## Analyse a page and inspect results
 
@@ -62,13 +62,13 @@ Read the privacy warnings in the actual [options page](src/options.html):
 
 ## Cases, export and Clear case
 
-The storage module supports named cases, naive name/alias merging and a 500-entity cap. The panel lists already stored cases, but currently has no create-case control or automatic save of a live analysis. Selecting a stored case also does not load its charts. On a clean profile, case selection, durable analysis storage and meaningful case export therefore cannot be completed through the UI. This is an integration gap to triage before release, not an instruction to seed browser storage manually.
+Use the case name input and **New case** to start an empty named case; the selector loads existing cases. A clean profile automatically starts one **Untitled case**, without a modal. The last selected case is restored on reopening. Each successful Analyse validates and saves into the active case before rendering the merged evidence: analysing a second page merges matching names/aliases, deduplicates events and appends claims with page provenance. The cap is 500 entities; identity merging is naive and needs review.
 
-Where a stored case exists, select it and click **Export case**. It downloads `case-<name>-<date>.json`. The active Entities/Timeline view additionally exports static SVG; Claims/Correlations exports a static HTML table; Raw JSON exports only case JSON. The JSON comes from the selected stored case, while chart/table exports use the displayed analysis: until case-view wiring is fixed, do not assume those represent the same case. With no selection the panel reports “Select a case before exporting.”
+Click **Export case** to download `case-<name>-<date>.json` from the exact merged case snapshot displayed in the charts and Raw JSON. Entities/Timeline additionally exports static SVG when a chart exists; Claims/Correlations exports static HTML. Switching cases cannot mix a different case into an in-progress export. Demo fixtures are separate, never persisted to real cases, and cannot be exported as a real case.”
 
 Exports are unencrypted, outside browser storage and outside **Clear case**. SVG exports exclude scripts, event handlers, external references and `foreignObject`; HTML exports have a restrictive CSP and no scripts.
 
-**Clear case** deletes the selected stored case, clears capture storage, panel previews, tool context and pending analysis approval. It does not erase provider settings, keys, other cases or downloads. Already-dispatched provider requests cannot be recalled. With no selected case it clears transient state, not an otherwise unselected stored case. Verify real persistence/deletion during dogfood; an empty selector is not proof of data deletion.
+**Clear case** deletes the selected stored case, clears capture storage, panel previews, tool context and pending analysis approval. It does not erase provider settings, keys, other cases or downloads. Already-dispatched provider requests cannot be recalled. After deletion the panel loads another existing case, or creates an empty Untitled case if none remain. Verify real persistence/deletion during dogfood.
 
 ## Optional capture: pagination and infinite scroll
 
@@ -108,7 +108,7 @@ To rotate a token, run `node bridge/server.js --rotate` in another terminal, the
 
 - Text is capped at 60,000 characters; long threads truncate. Extraction is main-frame and bounded, not a complete archive of dynamic sites or embedded frames.
 - Entity merging uses normalized names/aliases, not reliable identity resolution. Correlations and model evidence need human review.
-- Case create/save/load wiring, selected-case/view alignment and capture-to-analysis integration are incomplete as described above. Automated component tests do not replace end-to-end Chrome acceptance.
+- Capture-to-analysis integration remains incomplete: Analyse re-extracts the active page, not the optional capture result. Analyses do accumulate in the selected case. Automated panel/DOM tests do not replace end-to-end Chrome acceptance.
 - Packaged PDF.js extracts text-layer PDFs, up to 100 pages plus the character cap. Scanned PDFs report `no-text-layer-ocr-not-supported`; no OCR. Direct PDF URLs and explicit PDF embeds are routed; a response served from an unrecognizable URL may not be detected.
 - `file:` access needs **Allow access to file URLs** on the extension card. Browser-internal pages and Chrome Web Store pages cannot be analysed.
 - Missing/wrong keys, local-server failures and malformed model responses surface errors. JSON repair is bounded; a failed repair can expose raw output in a collapsed text-only section while retaining extraction for inspection.

@@ -44,7 +44,9 @@ function setup(caseRecord, analysisValue = analysis, extractionValue = extractio
     URL: urls,
     XMLSerializer,
   });
-  view.setAnalysis(analysisValue, extractionValue, { demo: true });
+  Object.assign(caseRecord, structuredClone(analysisValue));
+  caseRecord.analyses ||= [];
+  view.setCase(caseRecord, extractionValue);
   return { view, files, container, document, window };
 }
 

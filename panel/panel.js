@@ -1,4 +1,4 @@
-import { clearCase, listCases } from '../src/store.js';
+import { createCaseFlow } from './case-flow.js';
 import { createChartView, renderFailure, createConfirmation } from './view.js';
 import { createBridgeView } from './bridge-view.js';
 
@@ -27,7 +27,7 @@ chrome.runtime.onMessage.addListener((message, sender) => {
 
 const confirmation = createConfirmation(document.querySelector('#analysis-confirmation'));
 const chartView = createChartView(document.querySelector('#chart-view'));
-chartView.showDemo();
+
 const status = document.querySelector('#status');
 const analyse = document.querySelector('#analyse-button');
 const start = document.querySelector('#start-capture');
@@ -65,11 +65,14 @@ function summary(result) {
   return `${strategy}/${confidence}; pages=${pageCount}; blocks=${blocks}; chars=${result.text.length}; tables=${tables}; records=${recordSets} (${rows} rows); truncated=${truncated}; warnings=${warnings.join(', ') || 'none'}`;
 }
 
-function renderAnalysis(result) {
+async function renderAnalysis(result) {
+  document.querySelector('#clear-case').disabled = true;
+  try { await caseFlow.accept(result); }
+  finally { document.querySelector('#clear-case').disabled = false; }
   status.textContent = `Analysis complete: ${result.analysis.entities.length} entities, ${result.analysis.events.length} events, ${result.analysis.claims.length} claims. ${summary(result.extraction)}`;
   previewContent.textContent = JSON.stringify(result.analysis, null, 2);
   preview.hidden = false;
-  chartView.setAnalysis(result.analysis, result.extraction, { demo: false });
+
 }
 
 function renderExtraction(result) {
@@ -95,6 +98,7 @@ let analysisGeneration = 0;
 analyse.addEventListener('click', async () => {
   const generation = ++analysisGeneration;
   analyse.disabled = true;
+  caseSelector.disabled = newCase.disabled = true;
   preview.hidden = true;
   previewContent.textContent = '';
   status.textContent = 'Analysing active tab…';
@@ -107,12 +111,16 @@ analyse.addEventListener('click', async () => {
     if (generation !== analysisGeneration) return;
     if (!approval.allowed) { status.textContent='Analysis cancelled. No page data sent.'; return; }
     if (!response?.ok) { renderFailure(previewContent, response || {error:'Unknown error'}, () => chrome.runtime.openOptionsPage()); preview.hidden = false; status.textContent = 'Analysis could not complete.'; return; }
-    response.result.analysis ? renderAnalysis(response.result) : renderExtraction(response.result);
+    if (response.result.analysis) await renderAnalysis(response.result);
+    else renderExtraction(response.result);
   } catch (error) {
     if (generation !== analysisGeneration) return;
     status.textContent = `Analysis failed: ${error.message}`;
   } finally {
-    analyse.disabled = false;
+    if (generation === analysisGeneration) {
+      analyse.disabled = false;
+      caseSelector.disabled = newCase.disabled = false;
+    }
   }
 });
 
@@ -145,17 +153,36 @@ chrome.runtime.onMessage.addListener((message) => {
   status.textContent = `Capture ${capture.progress} ${capture.mode === 'pagination' ? 'pages' : 'rows'}`;
 });
 
-console.log('panel ready');
 const caseSelector = document.querySelector('#case-selector');
-for (const record of await listCases()) {
-  const option = document.createElement('option'); option.value = record.id; option.textContent = record.name; caseSelector.append(option);
+const newCase = document.querySelector('#new-case');
+const caseName = document.querySelector('#case-name');
+const caseFlow = createCaseFlow({render:(record, blocks) => chartView.setCase(record, blocks)});
+async function refreshCases() {
+  caseSelector.replaceChildren();
+  for (const record of await caseFlow.list()) {
+    const option = document.createElement('option'); option.value = record.id; option.textContent = record.name;
+    option.selected = record.id === caseFlow.activeId; caseSelector.append(option);
+  }
 }
-document.querySelector('#clear-case').addEventListener('click', async () => {
+async function manageCase(action) {
+  analyse.disabled = caseSelector.disabled = newCase.disabled = document.querySelector('#clear-case').disabled = true;
+  try {
+    await action(); await refreshCases();
+    previewContent.replaceChildren(); preview.hidden = true;
+  } catch(error) { status.textContent = `Case operation failed: ${error.message}`; }
+  finally { analyse.disabled = caseSelector.disabled = newCase.disabled = document.querySelector('#clear-case').disabled = false; }
+}
+await manageCase(() => caseFlow.init());
+newCase.addEventListener('click', () => manageCase(async () => {
+  await caseFlow.newCase(caseName.value); caseName.value = ''; status.textContent = 'New empty case ready.';
+}));
+caseSelector.addEventListener('change', () => manageCase(async () => {
+  await caseFlow.select(caseSelector.value); status.textContent = 'Stored case loaded.';
+}));
+document.querySelector('#clear-case').addEventListener('click', () => manageCase(async () => {
   analysisGeneration++; confirmation.cancel(); bridgeView.clearContext();
   await chrome.runtime.sendMessage({type:'CANCEL_ANALYSIS'});
-  if (caseSelector.value) await clearCase(caseSelector.value);
-  if (caseSelector.value) caseSelector.querySelector(`option[value="${CSS.escape(caseSelector.value)}"]`)?.remove();
-  caseSelector.value = ''; previewContent.replaceChildren(); preview.hidden = true;
-  confirmation.cancel(); chartView.setAnalysis(null,null); status.textContent = 'Case cleared. Downloaded exports are not removed.';
-});
+  await caseFlow.clear();
+  status.textContent = 'Case cleared. Other cases and downloaded exports are not removed.';
+}));
 
