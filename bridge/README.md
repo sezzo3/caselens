@@ -14,7 +14,7 @@ printf '%s\n' 'abcdefghijklmnopabcdefghijklmnop' > extension-id.txt
 node server.js
 ```
 
-The first run creates a random 32-byte token, prints it once, and writes `.token` with mode `0600`. Paste it into CaseLens options. Tokens are sent in each JSON-RPC request **body**, never in the WebSocket URL. To rotate, run `npm run rotate` (or `node server.js --rotate`) in a separate terminal; a running bridge can rotate through its API, which closes all paired sockets for re-pairing. Do not commit `.token`, `extension-id.txt`, `mcp.json`, or `known_hosts.json`.
+The first run creates a random 32-byte token and writes `.token` with mode `0600`; generation and rotation never print the secret. Read the owner-only file locally and paste it into CaseLens options. Tokens are sent in each JSON-RPC request **body**, never in the WebSocket URL. To rotate, run `npm run rotate` (or `node server.js --rotate`) in a separate terminal; a running bridge can rotate through its API, which closes all paired sockets for re-pairing. Do not commit `.token`, `extension-id.txt`, `mcp.json`, or `known_hosts.json`.
 
 Only the exact configured `chrome-extension://<extension-id>` Origin is accepted. Requests use `{jsonrpc:'2.0',id,token,method,params}`. Methods are `ping`, `tools/list`, `tools/call`, `mcp/servers/list`, `tunnel/open`, `tunnel/status`, and `tunnel/close`. There is intentionally no WebSocket method for adding, editing, deleting, or reloading MCP servers.
 

@@ -34,7 +34,7 @@ export class BridgeClient {
           const entry = this.pending.get(frame.id); if (!entry || entry.socket !== socket) return;
           clearTimeout(entry.timer); this.pending.delete(frame.id);
           // Canonical JSON checks decoded string values AND keys, including Unicode escapes.
-          if (JSON.stringify(frame).includes(this.#token)) { entry.reject(new Error('Bridge response contained protected data')); return; }
+          if ([this.#token, btoa(this.#token), btoa(this.#token).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')].some(secret => JSON.stringify(frame).includes(secret))) { entry.reject(new Error('Bridge response contained protected data')); return; }
           frame.error ? entry.reject(new Error('Bridge request rejected')) : entry.resolve(frame.result);
         } catch { this.disconnect(); this.setStatus('error'); }
       };

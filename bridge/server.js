@@ -40,14 +40,14 @@ export async function loadOrCreateToken(path, { print = true } = {}) {
     if (error.code !== 'ENOENT') throw error;
     const token = randomBytes(32).toString('base64url');
     await writeToken(path, token);
-    if (print) console.log(`CaseLens pairing token (shown once): ${token}`);
+    if (print) console.log('CaseLens pairing token created in owner-only .token; read it locally to pair.');
     return token;
   }
 }
 export async function rotateTokenFile(path, { print = false } = {}) {
   const token = randomBytes(32).toString('base64url');
   await writeToken(path, token);
-  if (print) console.log(`New CaseLens pairing token: ${token}`);
+  if (print) console.log('CaseLens pairing token rotated in owner-only .token; read it locally to pair.');
   return token;
 }
 

@@ -1,3 +1,4 @@
+import { needsConfirmation } from '../src/confirm.js';
 import { textElement } from './charts/shared.js';
 
 /** Untrusted bridge data is text only. Every operation is initiated by a button. */
@@ -25,6 +26,7 @@ export function createBridgeView(host, transport, settings = {}) {
     const parsed = JSON.parse(args.value);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Arguments must be an object');
     const params = { server: tool.server, name: tool.name, arguments: parsed };
+    if (!needsConfirmation({type:'mcp',...params},settings,{})) { pending = {kind:'tool',params}; return confirm(); }
     show('tool', params, `Server: ${params.server}\nTool: ${params.name}\nExact arguments:\n${JSON.stringify(parsed, null, 2)}`);
   }, drawer);
   drawer.append(output, includeLabel);
@@ -35,6 +37,8 @@ export function createBridgeView(host, transport, settings = {}) {
   button('close-tunnel', 'Close SSH tunnel', closeTunnel);
   const modal = el('section', 'confirmation'); modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-label', 'Confirm bridge action'); modal.hidden = true;
   const details = el('pre', 'confirmation-data'); modal.append(details); host.append(modal);
+  const alwaysLabel = el('label', '', 'Allow this tool always');
+  const always = el('input', 'allow-always'); always.type = 'checkbox'; alwaysLabel.prepend(always); modal.append(alwaysLabel);
   button('confirm', 'Confirm once', confirm, modal); button('reject', 'Reject', reject, modal);
   let catalog = [], pending = null, result;
   let tunnelState = { status: 'down' };
@@ -42,7 +46,7 @@ export function createBridgeView(host, transport, settings = {}) {
   function renderTunnel() {
     tunnel.textContent = `Tunnel ${settings.ssh?.host || '(not configured)'}: ${tunnelState.status}; loopback port ${tunnelState.port || '—'}; host fingerprint ${tunnelState.fingerprint || 'not yet reported'}`;
   }
-  function show(kind, params, text) { pending = { kind, params }; details.textContent = text; modal.hidden = false; }
+  function show(kind, params, text) { always.checked = false; alwaysLabel.hidden = kind !== 'tool'; pending = { kind, params }; details.textContent = text; modal.hidden = false; }
   function setStatus(value) {
     status.textContent = ['connected', 'disconnected', 'error'].includes(value) ? value : 'error';
     status.dataset.state = status.textContent;
@@ -69,7 +73,12 @@ export function createBridgeView(host, transport, settings = {}) {
   }
   async function confirm() {
     const action = pending; if (!action) return; pending = null; modal.hidden = true;
-    if (action.kind === 'tool') { result = JSON.stringify(await transport.request('tools/call', action.params)); output.textContent = result; include.checked = false; return; }
+    if (action.kind === 'tool') {
+      if (always.checked) {
+        const allowed = [...(settings.allowedTools || []), [action.params.server,action.params.name]];
+        await settings.saveAllowedTools?.(allowed); settings.allowedTools = allowed; always.checked = false;
+      }
+      result = JSON.stringify(await transport.request('tools/call', action.params)); output.textContent = result; include.checked = false; return; }
     if (opening || tunnelState.id) throw new Error('Close the existing tunnel first');
     // Reserve a local operation before dispatch. Close cancels this exact operation,
     // then waits for its real server ID and acknowledged teardown (never close(undefined)).
@@ -122,6 +131,8 @@ export function createBridgeView(host, transport, settings = {}) {
   }
   renderTunnel();
   return { refresh, confirm, reject, openTunnel, setStatus,
+    clearContext() { result = undefined; output.textContent = ''; include.checked = false; pending = null; modal.hidden = true; password.value = ''; },
+    setAllowedTools(tools) { settings.allowedTools = tools || []; },
     takeContext() { const context = include.checked ? result : undefined; include.checked = false; return context; },
   };
 }

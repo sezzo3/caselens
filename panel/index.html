@@ -12,6 +12,7 @@
       <div class="controls">
         <select id="case-selector" aria-label="Case"><option value="">Select a case</option></select>
         <button id="analyse-button" type="button">Analyse this page</button>
+        <button id="clear-case" type="button">Clear case</button>
         <button id="options-button" type="button">Provider options</button>
       </div>
       <fieldset id="capture-controls">
@@ -22,6 +23,7 @@
         <small>Opt-in only. 60,000 shared characters; 500 rows. Scrolling can trigger page-initiated network activity.</small>
       </fieldset>
       <section id="bridge-view" aria-label="Local bridge"></section>
+      <section id="analysis-confirmation" class="confirmation-card" hidden></section>
       <p id="status" role="status">Ready</p>
       <progress id="capture-progress" max="5" value="0" hidden></progress>
     </header>

@@ -10,6 +10,31 @@ import {
   serializeMatrixHtml, serializeHeatmapHtml, demoFixtureUrls,
 } from './export.js';
 
+/** A local inert confirmation card. Deny never dispatches an action. */
+export function createConfirmation(host) {
+  const doc = host.ownerDocument;
+  let resolvePending;
+  function finish(allowed) {
+    if (!resolvePending) return;
+    const resolve = resolvePending; resolvePending = null;
+    const remember = allowed && Boolean(host.querySelector('input')?.checked);
+    host.replaceChildren(); host.hidden = true; resolve({allowed, remember});
+  }
+  return { ask(action) {
+    finish(false); host.hidden = false; host.replaceChildren();
+    host.setAttribute('role', 'dialog'); host.setAttribute('aria-label', 'Confirm analysis');
+    host.append(textElement(doc, 'h2', '', 'Send page content?'));
+    host.append(textElement(doc, 'pre', '', `Provider: ${action.provider}\nModel: ${action.model}\nDestination: ${action.host}\nApproximate payload: ${action.chars} characters\nApproximate input cost: ${action.cost ? '$'+action.cost.toFixed(6) : 'unknown / local free'} (excludes output and repair)`));
+    const label = textElement(doc, 'label', '', 'Remember for this session');
+    const input = doc.createElement('input'); input.type = 'checkbox'; label.prepend(input); host.append(label);
+    for (const [name, allowed] of [['allow',true],['deny',false]]) {
+      const button = textElement(doc, 'button', '', allowed ? 'Allow' : 'Deny'); button.type = 'button'; button.dataset.action = name;
+      button.addEventListener('click', () => finish(allowed)); host.append(button);
+    }
+    return new Promise(resolve => {resolvePending = resolve;});
+  }, cancel() { finish(false); } };
+}
+
 const TABS = [
   ['entities', 'Entities'], ['timeline', 'Timeline'], ['claims', 'Claims'],
   ['correlations', 'Correlations'], ['raw', 'Raw JSON'],

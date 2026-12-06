@@ -155,6 +155,11 @@ export async function addAnalysis(caseId, analysis, pageProvenance = {}, storage
   return writeCase(storage, value);
 }
 
+export async function clearCase(caseId, storage = defaultStorage()) {
+  const cases = await readCases(storage); delete cases[caseId];
+  await storage.set({[STORAGE_KEY]:cases,caselensCapture:null});
+}
+
 export function createEvidenceStore(storage = defaultStorage()) {
   return {
     createCase: (name) => createCase(name, storage),

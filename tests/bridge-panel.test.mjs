@@ -89,3 +89,10 @@ test('invalid ports, malformed frames, RPC errors and timeouts fail closed witho
   await assert.rejects(r, e => !e.message.includes(secret));
   await assert.rejects(client.request('tools/list'), /timed out/i); client.disconnect();
 });
+test('base64 encoded full pairing token is suppressed before caller receives it',async()=>{
+ const token='A'.repeat(43); const client=new BridgeClient({WebSocketImpl:MockWS});
+ const connected=client.connect({token}); const ws=MockWS.instances.at(-1); ws.open();ws.reply({ok:true});await connected;
+ const call=client.request('tools/list');ws.reply({encoded:Buffer.from(token).toString('base64')});
+ await assert.rejects(call,/protected/); client.disconnect();
+});
+

@@ -6,6 +6,7 @@
   "permissions": ["activeTab", "scripting", "storage", "downloads", "sidePanel", "offscreen"],
   "host_permissions": ["https://api.llmgate.co/*", "https://openrouter.ai/*", "https://api.openai.com/*", "https://api.anthropic.com/*", "http://127.0.0.1/*", "http://localhost/*"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'; base-uri 'none'" },
   "action": {
     "default_title": "CaseLens"
   },

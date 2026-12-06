@@ -1,4 +1,5 @@
-import { createChartView, renderFailure } from './view.js';
+import { clearCase, listCases } from '../src/store.js';
+import { createChartView, renderFailure, createConfirmation } from './view.js';
 import { createBridgeView } from './bridge-view.js';
 
 let bridgeView;
@@ -7,13 +8,15 @@ async function bridgeMessage(message) {
   if (!response?.ok) throw new Error('Bridge unavailable');
   return response.result;
 }
-const bridgeSettings = await chrome.storage.local.get(['ssh', 'provider', 'bridge']);
+const bridgeSettings = await chrome.storage.local.get(['ssh', 'provider', 'bridge', 'allowedTools']);
 bridgeView = createBridgeView(document.querySelector('#bridge-view'), {
   request: (method, params) => bridgeMessage({ type: 'BRIDGE_RPC', method, params }),
   connect: async () => {
     const result = await bridgeMessage({ type: 'BRIDGE_CONNECT' }); bridgeView.setStatus(result.status);
   },
-}, { ssh: bridgeSettings.ssh });
+}, { ssh: bridgeSettings.ssh, allowedTools:bridgeSettings.allowedTools || [],
+  saveAllowedTools: allowedTools => chrome.storage.local.set({allowedTools}),
+});
 if (bridgeSettings.bridge?.enabled || bridgeSettings.provider === 'ssh') {
   try {
     const result = await bridgeMessage({ type: 'BRIDGE_CONNECT' });
@@ -24,6 +27,8 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (sender.id === chrome.runtime.id && message?.type === 'BRIDGE_STATUS') bridgeView.setStatus(message.status);
 });
 
+chrome.storage.onChanged.addListener((changes,area) => { if (area === 'local' && changes.allowedTools) bridgeView.setAllowedTools(changes.allowedTools.newValue); });
+const confirmation = createConfirmation(document.querySelector('#analysis-confirmation'));
 const chartView = createChartView(document.querySelector('#chart-view'));
 chartView.showDemo();
 const status = document.querySelector('#status');
@@ -89,16 +94,25 @@ function renderExtraction(result) {
   preview.hidden = false;
 }
 
+let analysisGeneration = 0;
 analyse.addEventListener('click', async () => {
+  const generation = ++analysisGeneration;
   analyse.disabled = true;
   preview.hidden = true;
   previewContent.textContent = '';
   status.textContent = 'Analysing active tab…';
   try {
-    const response = await chrome.runtime.sendMessage({ type: 'ANALYSE_ACTIVE_TAB', toolContext: bridgeView.takeContext() });
+    const prepared = await chrome.runtime.sendMessage({ type: 'PREPARE_ANALYSIS', toolContext: bridgeView.takeContext() });
+    if (generation !== analysisGeneration) return;
+    if (!prepared?.ok) { renderFailure(previewContent,prepared || {error:'Could not prepare analysis'},()=>chrome.runtime.openOptionsPage()); preview.hidden=false; status.textContent='Analysis could not start.'; return; }
+    const approval = prepared.result.required ? await confirmation.ask(prepared.result) : {allowed:true,remember:false};
+    const response = await chrome.runtime.sendMessage({ type:'ANALYSE_ACTIVE_TAB', id:prepared.result.id, ...approval });
+    if (generation !== analysisGeneration) return;
+    if (!approval.allowed) { status.textContent='Analysis cancelled. No page data sent.'; return; }
     if (!response?.ok) { renderFailure(previewContent, response || {error:'Unknown error'}, () => chrome.runtime.openOptionsPage()); preview.hidden = false; status.textContent = 'Analysis could not complete.'; return; }
     response.result.analysis ? renderAnalysis(response.result) : renderExtraction(response.result);
   } catch (error) {
+    if (generation !== analysisGeneration) return;
     status.textContent = `Analysis failed: ${error.message}`;
   } finally {
     analyse.disabled = false;
@@ -135,3 +149,16 @@ chrome.runtime.onMessage.addListener((message) => {
 });
 
 console.log('panel ready');
+const caseSelector = document.querySelector('#case-selector');
+for (const record of await listCases()) {
+  const option = document.createElement('option'); option.value = record.id; option.textContent = record.name; caseSelector.append(option);
+}
+document.querySelector('#clear-case').addEventListener('click', async () => {
+  analysisGeneration++; confirmation.cancel(); bridgeView.clearContext();
+  await chrome.runtime.sendMessage({type:'CANCEL_ANALYSIS'});
+  if (caseSelector.value) await clearCase(caseSelector.value);
+  if (caseSelector.value) caseSelector.querySelector(`option[value="${CSS.escape(caseSelector.value)}"]`)?.remove();
+  caseSelector.value = ''; previewContent.replaceChildren(); preview.hidden = true;
+  confirmation.cancel(); chartView.setAnalysis(null,null); status.textContent = 'Case cleared. Downloaded exports are not removed.';
+});
+

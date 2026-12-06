@@ -1,3 +1,4 @@
+import { AnalysisGate } from './confirmation-session.js';
 import { BridgeClient } from '../panel/bridge.js';
 import { CaptureSession } from './capture/session.js';
 import { analyse, buildPageFacts } from './llm.js';
@@ -7,7 +8,9 @@ chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 });
 
+const analysisGate = new AnalysisGate();
 let tunnelPort = null;
+const analysisSettings = async () => ({...await chrome.storage.local.get(['provider','apiKey','model','baseUrl','ssh']),tunnelPort});
 const bridge = new BridgeClient({ onStatus(status) {
   if (status !== 'connected') tunnelPort = null;
   chrome.runtime.sendMessage({ type: 'BRIDGE_STATUS', status }).catch(() => {});
@@ -95,9 +98,22 @@ async function extractActiveTab() {
   }
 }
 
-async function analyseActiveTab(toolContext) {
+async function prepareAnalysis(toolContext) {
+  if (toolContext !== undefined && (typeof toolContext !== 'string' || toolContext.length > 262144)) throw new Error('Invalid tool context');
+  const [before] = await chrome.tabs.query({active:true,currentWindow:true});
   const extraction = await extractActiveTab();
-  const settings = await chrome.storage.local.get(['provider', 'apiKey', 'model', 'baseUrl', 'ssh', 'tunnelPort']);
+  const [after] = await chrome.tabs.query({active:true,currentWindow:true});
+  if (before?.id !== after?.id || before?.url !== after?.url) throw new Error('Active page changed during extraction; try again.');
+  const settings = await analysisSettings();
+  if (['llmgate','openai','anthropic','openrouter'].includes(settings.provider || 'llmgate') && !settings.apiKey) throw new Error('Set your LLM key in options');
+  extraction.originTag = {tabId:after.id,url:after.url,origin:new URL(after.url).origin};
+  return analysisGate.prepare(extraction,settings,after,toolContext);
+}
+
+async function analyseActiveTab(message) {
+  const settings = await analysisSettings();
+  const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
+  const {extraction,toolContext} = analysisGate.consume(message.id,message,settings,tab);
   if (toolContext !== undefined && (typeof toolContext !== 'string' || toolContext.length > 262144)) throw new Error('Invalid tool context');
   if (settings.provider === 'ssh' && (!tunnelPort || bridge.status !== 'connected')) throw new Error('SSH tunnel not connected — is the bridge running?');
   let modelAnalysis;
@@ -122,8 +138,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch(() => sendResponse({ ok: false, error: 'Bridge operation failed; check pairing and configuration' }));
     return true;
   }
-  if (message?.type === 'ANALYSE_ACTIVE_TAB') {
-    analyseActiveTab(message.toolContext).then((result) => sendResponse({ ok: true, result }))
+  if (message?.type === 'CANCEL_ANALYSIS') {
+    analysisGate.clear();
+    (async () => { await captureSession?.cancel(); await chrome.storage.local.set({caselensCapture:null}); })()
+      .then(() => sendResponse({ok:true})).catch(() => sendResponse({ok:false,error:'Could not clear capture'}));
+    return true;
+  }
+  if (message?.type === 'PREPARE_ANALYSIS' || message?.type === 'ANALYSE_ACTIVE_TAB') {
+    (message.type === 'PREPARE_ANALYSIS' ? prepareAnalysis(message.toolContext) : analyseActiveTab(message)).then((result) => sendResponse({ ok: true, result }))
       .catch((error) => sendResponse({ ok: false, error: error.message, rawOutput: error.rawOutput, extraction: error.extraction }));
     return true;
   }
@@ -150,3 +172,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   return false;
 });
+chrome.storage.onChanged?.addListener((changes, area) => {
+  if (area === 'local' && ['provider','apiKey','model','baseUrl','ssh'].some(key => Object.hasOwn(changes,key))) {
+    analysisGate.clear(); analysisGate.session = {seenProviders:[],rememberedProviders:[]};
+  }
+});
+

@@ -122,6 +122,17 @@ async function parseResponse(response) {
   }
 }
 
+/** Only the exact, already-resolved API endpoint is permitted; redirects never follow. */
+export async function providerFetch(url, init, resolvedEndpoint, fetchImpl = globalThis.fetch) {
+  const target = new URL(url), allowed = new URL(resolvedEndpoint);
+  if (target.username || target.password || target.href !== allowed.href) throw new Error('Network destination is not allowed');
+  // Revalidate scheme/path even for direct wrapper callers.
+  const base = allowed.href.replace(/\/(chat\/completions|messages)$/, '');
+  const api = allowed.pathname.endsWith('/messages') ? 'anthropic' : 'openai';
+  if (resolveProviderEndpoint(base, api) !== allowed.href) throw new Error('Invalid network endpoint');
+  return fetchImpl(target.href, {...init,redirect:'error'});
+}
+
 /** Common internal chat interface. Deliberately has no tools/function-call option. */
 export async function chat(providerOrId, options = {}) {
   const provider = typeof providerOrId === 'string'
@@ -165,10 +176,10 @@ export async function chat(providerOrId, options = {}) {
       ...(options.responseFormat ? { response_format: options.responseFormat } : {}),
     };
   }
-  const response = await fetchImpl(url, {
+  const response = await providerFetch(url, {
     method: 'POST', headers, body: JSON.stringify(body),
     redirect: 'error', ...(options.signal ? { signal: options.signal } : {}),
-  });
+  }, url, fetchImpl);
   const payload = await parseResponse(response);
   if (provider.api === 'anthropic') {
     if (!Array.isArray(payload.content)) throw new Error('Malformed Anthropic response');

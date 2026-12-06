@@ -114,9 +114,9 @@ export class CaptureSession {
   async update(state) {
     this.state = state;
     const capture = publicState(state);
-    await this.chrome.storage.session.set({ caselensCapture: capture });
+    await this.chrome.storage.local.set({ caselensCapture: capture });
     this.options.onProgress?.(capture);
-    if (!state.active) await this.chrome.storage.session.set({ caselensCapture: { ...capture, result: resultFor(state) } });
+    if (!state.active) await this.chrome.storage.local.set({ caselensCapture: { ...capture, result: resultFor(state) } });
   }
 
   async cancel() { await this.update(reduceCapture(this.state, { type: 'cancel' })); }

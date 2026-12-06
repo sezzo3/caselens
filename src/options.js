@@ -1,3 +1,38 @@
+import { resolveProvider, resolveProviderEndpoint } from './providers.js';
+const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2,'0')).join('');
+export async function hashPassphrase(passphrase, salt = hex(crypto.getRandomValues(new Uint8Array(16)))) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + passphrase));
+  return {salt, hash:hex(new Uint8Array(digest)), failures:0, lockedUntil:0};
+}
+export async function checkPassphrase(passphrase, lock) {
+  const candidate = (await hashPassphrase(passphrase,lock.salt)).hash;
+  let difference = candidate.length ^ lock.hash.length;
+  for (let i=0;i<64;i++) difference |= candidate.charCodeAt(i) ^ lock.hash.charCodeAt(i);
+  return difference === 0;
+}
+export async function unlockOptions(passphrase, storage, now = Date.now()) {
+  const {optionsLock:lock} = await storage.get('optionsLock');
+  if (!lock) return true;
+  if (now < lock.lockedUntil) return false;
+  const valid = await checkPassphrase(passphrase,lock);
+  const failures = valid ? 0 : Math.min(6,(lock.failures || 0)+1);
+  await storage.set({optionsLock:{...lock,failures,lockedUntil:valid ? 0 : now+60000*2**(failures-1)}});
+  return valid;
+}
+
+export async function updateProviderPermissions(values, existing, permissions) {
+  let origin;
+  if (['custom','local'].includes(values.provider)) {
+    const resolved = resolveProvider(values.provider,{baseUrl:values.baseUrl});
+    origin = new URL(resolveProviderEndpoint(resolved.baseUrl,resolved.api)).origin + '/*';
+    if (!await permissions.request({origins:[origin]})) throw new Error('Provider host permission denied');
+  }
+  if (['custom','local'].includes(existing.provider) && existing.baseUrl) {
+    const oldOrigin = new URL(existing.baseUrl).origin + '/*';
+    if (oldOrigin !== origin) await permissions.remove({origins:[oldOrigin]});
+  }
+}
+
 const DEFAULTS = Object.freeze({
   llmgate: { model: 'zai_coding_openai/glm-5.3-flash', baseUrl: '', showBaseUrl: false },
   openrouter: { model: '', baseUrl: '', showBaseUrl: false },
@@ -51,8 +86,25 @@ export async function saveOptions(values, existing, storage) {
   return settings;
 }
 
-function initOptions() {
+async function initOptions() {
   const form = document.querySelector('#options-form');
+  const storage = chrome.storage.local;
+  const gate = document.querySelector('#lock-gate');
+  const {optionsLock} = await storage.get('optionsLock');
+  if (optionsLock) {
+    gate.hidden = false;
+    await new Promise(resolve => {
+      document.querySelector('#unlock').addEventListener('click', async () => {
+        const input = document.querySelector('#unlock-passphrase'); const value = input.value; input.value = '';
+        if (await unlockOptions(value,storage)) { gate.hidden = true; resolve(); }
+        else document.querySelector('#lock-status').textContent = 'Locked: wrong passphrase or backoff active. Wait at least 60 seconds.';
+      });
+    });
+  }
+  form.hidden = false;
+  document.querySelector('#revoke-tools').addEventListener('click', async () => {
+    await storage.set({allowedTools:[]}); document.querySelector('#options-status').textContent = 'All tool approvals revoked.';
+  });
   const provider = document.querySelector('#provider');
   const apiKey = document.querySelector('#api-key');
   const bridgeToken = document.querySelector('#bridge-token');
@@ -79,6 +131,9 @@ function initOptions() {
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     try {
+      await updateProviderPermissions({provider:provider.value,baseUrl:baseUrl.value},loaded,chrome.permissions);
+      const passphrase = document.querySelector('#new-passphrase');
+      if (passphrase.value) { await storage.set({optionsLock:await hashPassphrase(passphrase.value)}); passphrase.value = ''; }
       loaded = await saveOptions({
         provider: provider.value, apiKey: apiKey.value, model: model.value, baseUrl: baseUrl.value,
         bridge: {

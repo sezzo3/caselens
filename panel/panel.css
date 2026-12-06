@@ -245,3 +245,7 @@ select:focus-visible {
   .controls { grid-template-columns: 1fr 1fr 1fr; }
   .chart-tabs button { font-size: 13px; }
 }
+.confirmation-card, [data-role="confirmation"] { border: 2px solid #d29922; padding: 1rem; margin: 1rem 0; }
+.confirmation-card pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+

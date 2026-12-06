@@ -13,7 +13,11 @@
 <body>
   <h1>CaseLens options</h1>
   <p id="privacy-warning" class="warning">Your API key is stored locally in this browser profile. Keys are sent only to the selected provider endpoint. SSH passwords and key passphrases are never saved.</p>
-  <form id="options-form">
+  <section id="lock-gate" hidden>
+    <label>CaseLens passphrase <input id="unlock-passphrase" type="password" autocomplete="off"></label>
+    <button id="unlock" type="button">Unlock options</button><p id="lock-status" role="status"></p>
+  </section>
+  <form id="options-form" hidden>
     <label>Provider
       <select id="provider">
         <option value="llmgate">LLMGate</option><option value="openrouter">OpenRouter</option>
@@ -37,6 +41,11 @@
       <label>Pairing token (enter once; never redisplayed) <input id="bridge-token" type="password" autocomplete="off"></label>
       <p>Pairing token is stored locally in this browser profile and sent only to the loopback bridge. Leave blank to retain it.</p>
     </fieldset>
+    <fieldset><legend>Optional profile lock</legend>
+      <label>Set or replace CaseLens passphrase (optional) <input id="new-passphrase" type="password" autocomplete="new-password"></label>
+      <p>Salted SHA-256 profile convenience lock, not encryption or protection from someone with browser-profile access. Failed attempts wait 60 seconds, doubling up to 32 minutes.</p>
+    </fieldset>
+    <button id="revoke-tools" type="button">Revoke all always-allowed MCP tools</button>
     <button type="submit">Save options</button>
   </form>
   <p id="options-status" role="status"></p>
