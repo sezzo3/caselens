@@ -233,6 +233,14 @@ select:focus-visible {
   padding: 20px 8px;
   color: #aeb8c4;
 }
+#bridge-view { margin-top: 12px; border: 1px solid #3a4654; padding: 8px; }
+#bridge-view [data-role="connection"]::before { content: '● '; color: #8291a3; }
+#bridge-view [data-state="connected"]::before { color: #48c78e; }
+#bridge-view [data-state="error"]::before { color: #ef6464; }
+#bridge-view pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
+#bridge-view textarea, #bridge-view select { width: 100%; box-sizing: border-box; }
+#bridge-view [role="dialog"] { position: fixed; inset: 10% 8px auto; z-index: 100; background: #111418; border: 2px solid #e3b341; padding: 16px; box-shadow: 0 0 0 100vmax #000b; }
+#bridge-view [hidden] { display: none; }
 @media (min-width: 760px) {
   .controls { grid-template-columns: 1fr 1fr 1fr; }
   .chart-tabs button { font-size: 13px; }

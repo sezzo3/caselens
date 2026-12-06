@@ -31,6 +31,12 @@
       <label>Username <input id="ssh-user"></label><label>Auth mode <select id="ssh-auth"><option value="agent">Agent key</option><option value="keyfile">Key file path</option><option value="password">Password (never saved)</option></select></label>
       <label>Key file path <input id="ssh-key-path"></label><label>Remote AI port <input id="ssh-remote-port" type="number" value="11434" min="1" max="65535"></label>
     </fieldset>
+    <fieldset><legend>Optional local MCP bridge</legend>
+      <label><input id="bridge-enabled" type="checkbox">Enable MCP bridge</label>
+      <label>Loopback port <input id="bridge-port" type="number" min="1" max="65535" value="8765"></label>
+      <label>Pairing token (enter once; never redisplayed) <input id="bridge-token" type="password" autocomplete="off"></label>
+      <p>Pairing token is stored locally in this browser profile and sent only to the loopback bridge. Leave blank to retain it.</p>
+    </fieldset>
     <button type="submit">Save options</button>
   </form>
   <p id="options-status" role="status"></p>

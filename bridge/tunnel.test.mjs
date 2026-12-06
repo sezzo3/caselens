@@ -67,6 +67,8 @@ test('TOFU tunnel opens loopback forwarding, reports status and closes', async t
   assert.equal(f.ssh.authAttempts(), 0, 'TOFU probe must not send credentials');
   const opened = await f.manager.openTunnel({ ...base, host: '127.0.0.1', port: f.sshPort, remotePort: f.remotePort, confirmFingerprint: first.fingerprint });
   assert.ok(opened.port > 0);
+  assert.equal(opened.fingerprint, first.fingerprint);
+  assert.equal(f.manager.tunnelStatus(opened.id).fingerprint, first.fingerprint);
   assert.equal(f.manager.tunnelStatus(opened.id).status, 'up');
   assert.equal(await get(opened.port), 'through-ssh');
   await f.manager.closeTunnel(opened.id);

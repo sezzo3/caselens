@@ -37,7 +37,7 @@ function mapError(error, settings) {
 function promptMetadata(meta) {
   const result = {};
   for (const key of ['url', 'canonicalUrl', 'title', 'lang', 'siteName', 'author',
-    'publishedAt', 'modifiedAt', 'description', 'sourceType', 'analysisHints', 'structured']) {
+    'publishedAt', 'modifiedAt', 'description', 'sourceType', 'analysisHints', 'structured', 'toolContext']) {
     if (meta?.[key] !== undefined) result[key] = meta[key];
   }
   return result;

@@ -1,0 +1,86 @@
+import { textElement } from './charts/shared.js';
+
+/** Untrusted bridge data is text only. Every operation is initiated by a button. */
+export function createBridgeView(host, transport, settings = {}) {
+  const doc = host.ownerDocument;
+  const el = (tag, role, text = '') => { const node = textElement(doc, tag, '', text); node.dataset.role = role; return node; };
+  const button = (action, label, handler, parent = host) => {
+    const node = el('button', '', label); node.type = 'button'; node.dataset.action = action;
+    node.addEventListener('click', () => { Promise.resolve(handler()).catch(() => { output.textContent = 'Bridge operation failed'; }); }); parent.append(node); return node;
+  };
+  const status = el('span', 'connection', 'disconnected'); status.setAttribute('role', 'status');
+  host.append(status);
+  button('reconnect', 'Reconnect bridge', async () => { await transport.connect?.(); await refresh(); });
+  const drawer = el('details', 'tools'); drawer.append(el('summary', '', 'MCP tools (untrusted)'));
+  const tools = el('select', 'tools-list'); tools.setAttribute('aria-label', 'MCP tool');
+  const description = el('pre', 'description');
+  const args = el('textarea', 'args'); args.value = '{}'; args.setAttribute('aria-label', 'Tool JSON arguments');
+  const output = el('pre', 'output');
+  const includeLabel = el('label', '', 'Include this result in next analysis (untrusted context)');
+  const include = el('input', 'include'); include.type = 'checkbox'; includeLabel.prepend(include);
+  drawer.append(tools, description, args); host.append(drawer);
+  button('refresh', 'Refresh tools and tunnel', refresh, drawer);
+  button('run', 'Review tool call', () => {
+    const tool = catalog[Number(tools.value)]; if (!tool) throw new Error('Select a tool');
+    const parsed = JSON.parse(args.value);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Arguments must be an object');
+    const params = { server: tool.server, name: tool.name, arguments: parsed };
+    show('tool', params, `Server: ${params.server}\nTool: ${params.name}\nExact arguments:\n${JSON.stringify(parsed, null, 2)}`);
+  }, drawer);
+  drawer.append(output, includeLabel);
+  const tunnel = el('p', 'tunnel'); host.append(tunnel);
+  const password = el('input', 'ssh-secret'); password.type = 'password'; password.autocomplete = 'off';
+  password.setAttribute('aria-label', 'SSH password or key passphrase (memory only)'); host.append(password);
+  button('open-tunnel', 'Open SSH tunnel', openTunnel);
+  button('close-tunnel', 'Close SSH tunnel', async () => { await transport.request('tunnel/close', { id: tunnelState.id }); tunnelState.status = 'down'; renderTunnel(); });
+  const modal = el('section', 'confirmation'); modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-label', 'Confirm bridge action'); modal.hidden = true;
+  const details = el('pre', 'confirmation-data'); modal.append(details); host.append(modal);
+  button('confirm', 'Confirm once', confirm, modal); button('reject', 'Reject', reject, modal);
+  let catalog = [], pending = null, result;
+  let tunnelState = { status: 'down' };
+  function renderTunnel() {
+    tunnel.textContent = `Tunnel ${settings.ssh?.host || '(not configured)'}: ${tunnelState.status}; loopback port ${tunnelState.port || '—'}; host fingerprint ${tunnelState.fingerprint || 'not yet reported'}`;
+  }
+  function show(kind, params, text) { pending = { kind, params }; details.textContent = text; modal.hidden = false; }
+  function setStatus(value) {
+    status.textContent = ['connected', 'disconnected', 'error'].includes(value) ? value : 'error';
+    status.dataset.state = status.textContent;
+    if (value !== 'connected') { pending = null; modal.hidden = true; result = undefined; include.checked = false; tunnelState = { status: 'down' }; renderTunnel(); }
+  }
+  async function refresh() {
+    const response = await transport.request('tools/list'); catalog = response.tools || [];
+    tools.replaceChildren(); catalog.forEach((tool, index) => { const option = el('option', '', `${tool.server}: ${tool.name}`); option.value = String(index); tools.append(option); });
+    if (catalog.length) tools.firstElementChild.selected = true;
+    description.textContent = catalog[0]?.description || '';
+    if (tunnelState.id) tunnelState = { ...tunnelState, ...await transport.request('tunnel/status', { id: tunnelState.id }) };
+    renderTunnel();
+  }
+  tools.addEventListener('change', () => { description.textContent = catalog[Number(tools.value)]?.description || ''; });
+  function openTunnel() {
+    if (!settings.ssh?.host) throw new Error('Configure SSH in options');
+    const { host, port, user, auth, keyPath, remotePort } = settings.ssh;
+    const params = { host, port, user, authMode: auth, keyPath, remotePort };
+    if (auth === 'password') params.password = password.value;
+    if (auth === 'keyfile') params.passphrase = password.value;
+    password.value = '';
+    show('ssh', params, `Open SSH connection?\nHost: ${host}:${port}\nUser: ${user}\nAuth: ${auth}\nRemote AI receives page content.`);
+  }
+  async function confirm() {
+    const action = pending; if (!action) return; pending = null; modal.hidden = true;
+    if (action.kind === 'tool') { result = JSON.stringify(await transport.request('tools/call', action.params)); output.textContent = result; include.checked = false; return; }
+    tunnelState = { ...tunnelState, ...await transport.request('tunnel/open', action.params) }; renderTunnel();
+    if (tunnelState.status === 'confirmation-required') show('tofu', { ...action.params, confirmFingerprint: tunnelState.fingerprint }, `First connection — verify this SSH host key independently.\n${tunnelState.host}:${tunnelState.port}\n${tunnelState.fingerprint}`);
+    else if (tunnelState.status === 'up') transport.onTunnel?.(tunnelState);
+  }
+  async function reject() {
+    const action = pending; pending = null; modal.hidden = true;
+    if (action?.kind === 'tofu') {
+      // Existing bridge protocol: close with no allocated id acknowledges cancellation.
+      await transport.request('tunnel/close', { id: null }); tunnelState.status = 'down'; renderTunnel();
+    }
+  }
+  renderTunnel();
+  return { refresh, confirm, reject, openTunnel, setStatus,
+    takeContext() { const context = include.checked ? result : undefined; include.checked = false; return context; },
+  };
+}

@@ -139,6 +139,7 @@ export class TunnelManager {
     const address = `${config?.host}:${config?.port}`;
     const hosts = await this.hosts();
     const fingerprint = await this.probe(config, address, signal);
+    state.fingerprint = fingerprint;
     if (!hosts[address]) {
       if (config.confirmFingerprint !== fingerprint) return { status: 'confirmation-required', host: config.host, port: config.port, fingerprint };
       hosts[address] = fingerprint;
@@ -171,13 +172,13 @@ export class TunnelManager {
     await new Promise((resolve, reject) => { listener.once('error', reject); listener.listen(0, '127.0.0.1', resolve); });
     if (signal.aborted) throw cancelled();
     state.port = listener.address().port; state.status = 'up';
-    return { id, status: state.status, port: state.port, host: state.host, remotePort: state.remotePort };
+    return { id, status: state.status, port: state.port, host: state.host, remotePort: state.remotePort, fingerprint: state.fingerprint };
   }
   tunnelStatus(id) {
     const tunnel = this.tunnels.get(id);
     if (!tunnel) return { id, status: 'down', lastError: 'Unknown tunnel' };
-    const { status, lastError, port, host, remotePort } = tunnel;
-    return { id, status, lastError, port, host, remotePort };
+    const { status, lastError, port, host, remotePort, fingerprint } = tunnel;
+    return { id, status, lastError, port, host, remotePort, fingerprint };
   }
   async closeTunnel(id) {
     const tunnel = this.tunnels.get(id);

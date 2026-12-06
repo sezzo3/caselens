@@ -50,3 +50,13 @@ All pages share one 60,000-character budget. **Stop** cancels capture. No consen
 Direct PDF URLs, PDF responses and explicit PDF embeds use the packaged PDF.js worker. Text extraction is capped at 100 pages and the shared character budget. Scanned PDFs return `no-text-layer-ocr-not-supported`; OCR is not attempted.
 
 Local `file:` pages and PDFs require **Allow access to file URLs** for CaseLens in `chrome://extensions`. Browser-internal pages and the Chrome Web Store cannot be analysed.
+
+### Optional bridge panel (Phase 4)
+
+In Provider options enable MCP bridge (or select Remote over SSH), enter its loopback port and pairing token, and save. The token input clears after saving and is never restored; blank retains the saved token in `chrome.storage.local`. The bridge connection is owned by the service worker and started lazily from the panel. The status indicator and Reconnect button report connection failures without exposing wire data.
+
+Open **MCP tools**, refresh, select a tool and enter JSON object arguments. **Review tool call** shows the server, tool name and exact frozen arguments; only **Confirm once** sends it. Reject sends no tool call. There are no persistent approvals or model-driven tool calls. Output and tool descriptions are untrusted literal text. Select **Include this result in next analysis** to send a result once, inside the existing nonce-delimited untrusted metadata section alongside page context.
+
+SSH settings define the configured tunnel. Open requires a separate connection review. For an unknown host key the panel displays the fingerprint returned by the bridge; independently verify it before confirming. Confirm resubmits the exact fingerprint; Reject acknowledges cancellation with the existing authenticated `tunnel/close` RPC (no allocated ID, so no connection opens). Changed host keys remain refused by the bridge. Fingerprints are returned in open/status responses for display only. Passwords/passphrases can be entered in the panel's masked memory-only input and are never saved. Refresh checks tunnel status; close/reconnect invalidates the service worker's in-memory analysis endpoint. There is no automatic reconnect loop.
+
+Validation is automated without Chrome or production endpoints: `node --test tests/` (mock WebSocket + DOM), `node --test bridge/*.test.mjs bridge/test.mjs` (existing local mock services), `npm run build`, `npm run verify-bundle`.

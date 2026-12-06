@@ -37,6 +37,11 @@ export function settingsFromForm(values, existing = {}) {
       auth: ssh.authMode, keyPath: ssh.keyPath.trim(), remotePort: port(ssh.remotePort, 'Remote port'),
     };
   }
+  const bridge = values.bridge || existing.bridge;
+  if (bridge) settings.bridge = {
+    enabled: Boolean(bridge.enabled), port: port(bridge.port || 8765, 'Bridge port'),
+    token: bridge.token || existing.bridge?.token || '',
+  };
   return settings;
 }
 
@@ -50,6 +55,7 @@ function initOptions() {
   const form = document.querySelector('#options-form');
   const provider = document.querySelector('#provider');
   const apiKey = document.querySelector('#api-key');
+  const bridgeToken = document.querySelector('#bridge-token');
   const model = document.querySelector('#model');
   const baseUrl = document.querySelector('#base-url');
   const baseUrlField = document.querySelector('#base-url-field');
@@ -75,6 +81,11 @@ function initOptions() {
     try {
       loaded = await saveOptions({
         provider: provider.value, apiKey: apiKey.value, model: model.value, baseUrl: baseUrl.value,
+        bridge: {
+          enabled: document.querySelector('#bridge-enabled').checked,
+          port: document.querySelector('#bridge-port').value,
+          token: bridgeToken.value,
+        },
         ssh: {
           host: document.querySelector('#ssh-host').value,
           port: document.querySelector('#ssh-port').value,
@@ -85,6 +96,7 @@ function initOptions() {
         },
       }, loaded, chrome.storage.local);
       apiKey.value = '';
+      bridgeToken.value = '';
       apiKey.placeholder = loaded.apiKey ? 'Key saved (masked); enter a replacement to change it' : 'No key required';
       status.textContent = 'Settings saved locally.';
     } catch (error) {
@@ -92,8 +104,10 @@ function initOptions() {
     }
   });
 
-  chrome.storage.local.get(['provider', 'apiKey', 'model', 'baseUrl', 'ssh']).then((saved) => {
+  chrome.storage.local.get(['provider', 'apiKey', 'model', 'baseUrl', 'ssh', 'bridge']).then((saved) => {
     loaded = saved;
+    document.querySelector('#bridge-enabled').checked = Boolean(saved.bridge?.enabled);
+    document.querySelector('#bridge-port').value = saved.bridge?.port || 8765;
     provider.value = saved.provider || 'llmgate';
     apiKey.placeholder = saved.apiKey ? 'Key saved (masked); enter a replacement to change it' : 'API key';
     model.value = saved.model || providerDefaults(provider.value).model;

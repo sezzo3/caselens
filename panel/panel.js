@@ -1,4 +1,28 @@
 import { createChartView } from './view.js';
+import { createBridgeView } from './bridge-view.js';
+
+let bridgeView;
+async function bridgeMessage(message) {
+  const response = await chrome.runtime.sendMessage(message);
+  if (!response?.ok) throw new Error('Bridge unavailable');
+  return response.result;
+}
+const bridgeSettings = await chrome.storage.local.get(['ssh', 'provider', 'bridge']);
+bridgeView = createBridgeView(document.querySelector('#bridge-view'), {
+  request: (method, params) => bridgeMessage({ type: 'BRIDGE_RPC', method, params }),
+  connect: async () => {
+    const result = await bridgeMessage({ type: 'BRIDGE_CONNECT' }); bridgeView.setStatus(result.status);
+  },
+}, { ssh: bridgeSettings.ssh });
+if (bridgeSettings.bridge?.enabled || bridgeSettings.provider === 'ssh') {
+  try {
+    const result = await bridgeMessage({ type: 'BRIDGE_CONNECT' });
+    bridgeView.setStatus(result.status); await bridgeView.refresh();
+  } catch { bridgeView.setStatus('error'); }
+}
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (sender.id === chrome.runtime.id && message?.type === 'BRIDGE_STATUS') bridgeView.setStatus(message.status);
+});
 
 const chartView = createChartView(document.querySelector('#chart-view'));
 chartView.showDemo();
@@ -71,7 +95,7 @@ analyse.addEventListener('click', async () => {
   previewContent.textContent = '';
   status.textContent = 'Analysing active tab…';
   try {
-    const response = await chrome.runtime.sendMessage({ type: 'ANALYSE_ACTIVE_TAB' });
+    const response = await chrome.runtime.sendMessage({ type: 'ANALYSE_ACTIVE_TAB', toolContext: bridgeView.takeContext() });
     if (!response?.ok) throw new Error(response?.error || 'unknown error');
     response.result.analysis ? renderAnalysis(response.result) : renderExtraction(response.result);
   } catch (error) {

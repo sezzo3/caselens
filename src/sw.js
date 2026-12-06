@@ -1,3 +1,4 @@
+import { BridgeClient } from '../panel/bridge.js';
 import { CaptureSession } from './capture/session.js';
 import { analyse, buildPageFacts } from './llm.js';
 import { routeExtraction, tabUrlError, friendlyAnalysisError } from './pdf/router.js';
@@ -6,6 +7,20 @@ chrome.runtime.onInstalled.addListener(() => {
   chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 });
 
+let tunnelPort = null;
+const bridge = new BridgeClient({ onStatus(status) {
+  if (status !== 'connected') tunnelPort = null;
+  chrome.runtime.sendMessage({ type: 'BRIDGE_STATUS', status }).catch(() => {});
+} });
+async function connectBridge() {
+  const settings = await chrome.storage.local.get(['provider', 'bridge']);
+  if (!settings.bridge?.enabled && settings.provider !== 'ssh') {
+    bridge.disconnect(); throw new Error('Enable bridge in options');
+  }
+  await bridge.connect(settings.bridge || {});
+  return { status: bridge.status };
+}
+const BRIDGE_METHODS = new Set(['tools/list', 'tools/call', 'tunnel/open', 'tunnel/status', 'tunnel/close']);
 let captureSession = null;
 let offscreenPromise = null;
 const offscreenUrl = chrome.runtime.getURL('src/pdf/offscreen.html');
@@ -80,20 +95,34 @@ async function extractActiveTab() {
   }
 }
 
-async function analyseActiveTab() {
+async function analyseActiveTab(toolContext) {
   const extraction = await extractActiveTab();
   const settings = await chrome.storage.local.get(['provider', 'apiKey', 'model', 'baseUrl', 'ssh', 'tunnelPort']);
-  const modelAnalysis = await analyse(extraction.text, extraction, {
-    ...settings, provider: settings.provider || 'llmgate',
+  if (toolContext !== undefined && (typeof toolContext !== 'string' || toolContext.length > 262144)) throw new Error('Invalid tool context');
+  if (settings.provider === 'ssh' && (!tunnelPort || bridge.status !== 'connected')) throw new Error('SSH tunnel not connected — is the bridge running?');
+  const modelAnalysis = await analyse(extraction.text, { ...extraction, toolContext }, {
+    ...settings, tunnelPort, provider: settings.provider || 'llmgate',
   });
   // Model assertions can never supply page_facts; only extractor metadata is used.
   return { extraction, analysis: { ...modelAnalysis, page_facts: buildPageFacts(extraction) } };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || !sender.url?.startsWith(chrome.runtime.getURL('panel/'))) return false;
+  if (sender.id !== chrome.runtime.id || sender.tab || sender.url !== chrome.runtime.getURL('panel/index.html')) return false;
+  if (message?.type === 'BRIDGE_CONNECT' || message?.type === 'BRIDGE_RPC') {
+    (async () => {
+      if (message.type === 'BRIDGE_CONNECT') return connectBridge();
+      if (bridge.status !== 'connected' || !BRIDGE_METHODS.has(message.method)) throw new Error('Bridge request unavailable');
+      const result = await bridge.request(message.method, message.params);
+      if (message.method === 'tunnel/open' && result.status === 'up') tunnelPort = result.port;
+      if (message.method === 'tunnel/close' || (message.method === 'tunnel/status' && result.status !== 'up')) tunnelPort = null;
+      return result;
+    })().then(result => sendResponse({ ok: true, result }))
+      .catch(() => sendResponse({ ok: false, error: 'Bridge operation failed; check pairing and configuration' }));
+    return true;
+  }
   if (message?.type === 'ANALYSE_ACTIVE_TAB') {
-    analyseActiveTab().then((result) => sendResponse({ ok: true, result }))
+    analyseActiveTab(message.toolContext).then((result) => sendResponse({ ok: true, result }))
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }
