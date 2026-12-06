@@ -1,76 +1,128 @@
 # CaseLens
 
-CaseLens is a Manifest V3 Chrome extension for turning a web page into an evidence-backed case view. It extracts page content on demand, sends the bounded text to your chosen AI provider, and charts the validated entities, relations, events and claims.
+CaseLens is a Manifest V3 Chrome extension for OSINT and case-tracking page analysis. It extracts readable page text, tables and repeated records on demand, sends bounded context to a provider you choose, validates the response, and displays entities, relationships, events and claims. Findings are model assertions, not verified facts: check the evidence against the original page.
 
-## Install
+This is the v0.1.0 candidate, not a published release. There is no Chrome Web Store listing. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
 
-1. Run `npm install` and `npm run build`.
-2. Open `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked**.
-3. Select this `caselens/` directory.
+## Install (load unpacked)
 
-Licence TBD.
+Use a current desktop Chrome with side-panel support and Node.js 20+ for development and the optional bridge.
 
-## Choose a provider
+```sh
+cd /Users/sezginb/caselens
+npm ci
+npm run build
+```
 
-Open **Provider options** in the panel. Choose LLMGate, OpenRouter, ChatGPT (OpenAI), Claude (Anthropic), Local, or Custom OpenAI-compatible, then enter the model and any required API key. Local and Custom also accept a base URL; the local default is `http://127.0.0.1:11434/v1` for Ollama. Settings are stored in `chrome.storage.local`. Hosted providers receive the extracted page text when you analyse a page.
+1. Open `chrome://extensions` and enable **Developer mode**.
+2. Click **Load unpacked** and select `/Users/sezginb/caselens` (the directory containing `manifest.json`, not `src/`).
+3. Pin CaseLens from Chrome's Extensions menu if desired. Click its toolbar action to open the side panel on an ordinary HTTP(S) page.
+4. After updating files, rebuild when necessary and click **Reload** on the extension card. Reopen the panel.
 
-Remote-over-SSH uses the included Node companion in `bridge/`; see `bridge/README.md`.
+D3, PDF.js and the extraction bundle are packaged locally; no CDN scripts are loaded. Licence selection for the project remains TBD; dependency notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-## Analyse and read charts
+## Provider options and storage
 
-Open a page and click **Analyse this page**. Ordinary analysis is single-page and read-only. The result shows extraction strategy, confidence, size, truncation and warnings, plus a metadata/structured-row preview.
+Open **Provider options** in the panel, choose a provider, enter an available model and any required API key, then click **Save options**. The seven choices are:
 
-Use the panel tabs to inspect:
+| Choice | Setup |
+| --- | --- |
+| LLMGate | API key; default model `zai_coding_openai/glm-5.3-flash` |
+| OpenRouter | API key and explicit model ID |
+| ChatGPT (OpenAI) | API key; default `gpt-4o-mini` (not a ChatGPT subscription login) |
+| Claude (Anthropic) | API key; default `claude-sonnet-4-5` |
+| Local (Ollama, LM Studio…) | Running OpenAI-compatible server, base URL and installed model; default `http://127.0.0.1:11434/v1`, `qwen2.5:7b` |
+| Remote over SSH | Running companion bridge, SSH settings and model served at the remote AI port |
+| Custom OpenAI-compatible | API base URL, model and key if required |
 
-- **Entities:** relationship graph, with node size based on mentions.
-- **Timeline:** events ordered by date, with unknown dates last.
-- **Claims:** stance matrix by maker and subject.
-- **Correlations:** entity co-mentions in shared extraction blocks.
-- **Raw JSON:** the validated analysis as literal text.
+Defaults are configuration presets, not a guarantee that an account can use that model. Local/Custom URLs must use HTTPS, except explicit loopback HTTP, and end in `/v1` or `/api/v1`; embedded credentials, query strings and fragments are rejected. Saving Local/Custom asks Chrome for endpoint permission. The old optional origin is revoked when changed or switched away.
 
-Hover or focus chart marks/cells to see evidence quotes. When no live analysis is loaded, the panel shows clearly labelled demo data from packaged `panel/demo/` fixtures; demo values are not presented as a live page analysis.
+Read the privacy warnings in the actual [options page](src/options.html):
 
-## Export a case
+- Settings, API keys, bridge pairing tokens, SSH configuration, stored cases and capture state use `chrome.storage.local`, not sync storage. These values are unencrypted in the browser profile. Masked inputs are not encryption; blank key/token fields retain the saved value rather than deleting it.
+- Keys go only to the selected provider endpoint; bridge pairing tokens go only to the loopback bridge. Hosted providers, and the remote AI endpoint reached through SSH, receive the page context you approve. Their retention policies are outside CaseLens's control.
+- SSH passwords and key passphrases are entered in the panel and held in memory, never saved. Prefer SSH-agent authentication.
+- The optional passphrase is a UI-convenience lock only, using salted SHA-256 and failed-attempt backoff. It does not encrypt keys or stop someone with browser-profile access.
+- Live analysis/extraction is held in panel/service-worker memory; capture results are also stored locally. The case-store API persists structured findings and evidence, not full raw page text by default. **The current panel does not yet connect successful analyses to that case-store API**; see limitations below.
 
-Select a case and click **Export case**. CaseLens downloads `case-<name>-<date>.json` containing the complete stored case, including entities, relations, events, claims and analysis provenance. The active Entities or Timeline tab also downloads a static SVG; Claims or Correlations also downloads a static HTML table with evidence. Raw JSON exports only the case JSON.
+## Analyse a page and inspect results
 
-Exports are unencrypted and are not removed by **Clear case**. SVG exports contain no scripts, event handlers, external references or `foreignObject`; HTML exports use a `default-src 'none'` CSP and no scripts.
+1. Open a readable article, Wikipedia page or discussion thread; click CaseLens to open the side panel.
+2. A fresh panel shows **DEMO DATA**, loaded from packaged fixtures without a key or provider request. There is no separate demo switch. Reopen the panel to return to its startup demo; do not mistake it for analysis of the active page.
+3. Click **Analyse this page**. Extraction is local first. With a configured provider, the first analysis shows an **Allow / Deny** card with provider, model, destination host, approximate payload characters and approximate input cost. Inspect it before allowing. Without a hosted-provider key, use the options link in the error state.
+4. Leave **Remember for this session** unchecked while testing. Subsequent non-local/non-SSH requests above 4,000 characters ask again unless remembered; approvals reset on service-worker restart or relevant settings changes. Cost estimates use characters/4 and a small price table, exclude output/repair costs, and are not spending limits. Unknown prices are not guaranteed free.
+5. Allow to send the prepared context; Deny sends no page data to the provider. Approvals expire after two minutes and are bound to the page and settings. Keep the tab stable; retry if it changes.
+6. On success inspect the extraction status (strategy, confidence, size, warnings and truncation), expandable preview and chart tabs:
+   - **Entities:** D3 relationship graph; node size reflects mentions.
+   - **Timeline:** dated events, unknown dates last.
+   - **Claims:** stance matrix by maker and subject.
+   - **Correlations:** entity co-mentions in shared extraction blocks, not proof of causation.
+   - **Raw JSON:** validated analysis as literal text.
+7. Hover or focus marks/cells to inspect evidence quotes. Sparse pages can legitimately produce empty states; schema validation does not establish factual accuracy.
 
-## Optional bounded capture
+## Cases, export and Clear case
 
-Use **Start capture** only when you want more than the current page:
+The storage module supports named cases, naive name/alias merging and a 500-entity cap. The panel lists already stored cases, but currently has no create-case control or automatic save of a live analysis. Selecting a stored case also does not load its charts. On a clean profile, case selection, durable analysis storage and meaningful case export therefore cannot be completed through the UI. This is an integration gap to triage before release, not an instruction to seed browser storage manually.
 
-- **Next pages:** up to five pages, stopping on repeated content, unavailable/disabled Next, cross-origin targets or cancellation.
-- **Infinite scroll:** up to 20 scrolls, 500 harvested rows or three unchanged samples, with scroll restoration.
+Where a stored case exists, select it and click **Export case**. It downloads `case-<name>-<date>.json`. The active Entities/Timeline view additionally exports static SVG; Claims/Correlations exports a static HTML table; Raw JSON exports only case JSON. The JSON comes from the selected stored case, while chart/table exports use the displayed analysis: until case-view wiring is fixed, do not assume those represent the same case. With no selection the panel reports “Select a case before exporting.”
 
-All pages share one 60,000-character budget. **Stop** cancels capture. No consent, login or subscription control is activated. Scrolling can trigger page-initiated network activity.
+Exports are unencrypted, outside browser storage and outside **Clear case**. SVG exports exclude scripts, event handlers, external references and `foreignObject`; HTML exports have a restrictive CSP and no scripts.
 
-## PDFs and restricted pages
+**Clear case** deletes the selected stored case, clears capture storage, panel previews, tool context and pending analysis approval. It does not erase provider settings, keys, other cases or downloads. Already-dispatched provider requests cannot be recalled. With no selected case it clears transient state, not an otherwise unselected stored case. Verify real persistence/deletion during dogfood; an empty selector is not proof of data deletion.
 
-Direct PDF URLs, PDF responses and explicit PDF embeds use the packaged PDF.js worker. Text extraction is capped at 100 pages and the shared character budget. Scanned PDFs return `no-text-layer-ocr-not-supported`; OCR is not attempted.
+## Optional capture: pagination and infinite scroll
 
-Local `file:` pages and PDFs require **Allow access to file URLs** for CaseLens in `chrome://extensions`. Browser-internal pages and the Chrome Web Store cannot be analysed.
+Ordinary analysis is single-page; capture is opt-in only. Choose a mode and click **Start capture**. Click **Stop** to cancel. Capture displays extraction results; **Analyse this page currently re-extracts the active page rather than consuming the saved multipage capture**.
 
-### Optional bridge panel (Phase 4)
+- **Next pages:** at most five pages; follows same-origin `rel="next"` anchors, stops on repeats, missing/disabled/forbidden controls or cross-origin targets. The runtime supports explicitly picked controls, but the panel currently exposes no picker; arbitrary “Next” buttons are not supported through this UI.
+- **Infinite scroll:** at most 20 iterations or 500 harvested rows; stops after three unchanged samples and attempts to restore scroll positions. It does not click login, subscription or consent controls. Scrolling can trigger the site's own network activity.
+- Shared output budget is 60,000 characters, with a two-minute session time bound and navigation timeout. Tab changes cancel capture; infinite-scroll URL changes cancel it too. Pagination intentionally navigates within its session.
 
-In Provider options enable MCP bridge (or select Remote over SSH), enter its loopback port and pairing token, and save. The token input clears after saving and is never restored; blank retains the saved token in `chrome.storage.local`. The bridge connection is owned by the service worker and started lazily from the panel. The status indicator and Reconnect button report connection failures without exposing wire data.
+Use only pages you are entitled to access. Capture is not a paywall/login bypass.
 
-Open **MCP tools**, refresh, select a tool and enter JSON object arguments. **Review tool call** shows the server, tool name and canonical JSON arguments, editable on the confirmation card; only **Confirm once** sends it. Invalid JSON or non-object arguments cannot be sent. Reject sends no tool call. Every call needs fresh per-call confirmation, including repeated identical calls; there is no persistent approval, remember option or storage-based bypass. There are no model-driven tool calls. Output and tool descriptions are untrusted literal text. Select **Include this result in next analysis** to send a result once, inside the existing nonce-delimited untrusted metadata section alongside page context.
+## Optional companion bridge: MCP and SSH
 
-SSH settings define the configured tunnel. Open requires a separate connection review. For an unknown host key the panel displays the fingerprint returned by the bridge; independently verify it before confirming. Confirm resubmits the exact fingerprint; Reject dismisses the host-key probe locally; no tunnel was allocated and no connection opens. Changed host keys remain refused by the bridge. Fingerprints are returned in open/status responses for display only. Passwords/passphrases can be entered in the panel's masked memory-only input and are never saved. Refresh checks tunnel status; close/reconnect invalidates the service worker's in-memory analysis endpoint. There is no automatic reconnect loop.
+The Node bridge is needed only for user-invoked MCP tools or remote-AI-over-SSH, not ordinary hosted/local analysis or demos. It binds to `127.0.0.1:8765` and accepts only the configured extension Origin.
 
-Validation is automated without Chrome or production endpoints: `node --test tests/` (mock WebSocket + DOM), `node --test bridge/*.test.mjs bridge/test.mjs` (existing local mock services), `npm run build`, `npm run verify-bundle`.
-## Privacy and security (Phase 5)
+1. Copy the unpacked extension's 32-character ID from `chrome://extensions` into a local `bridge/extension-id.txt` file, or set `CASELENS_EXTENSION_ID` in the terminal that starts the bridge.
+2. Install its dependencies and create a local MCP config:
 
-- Analysis preflight extracts locally, then requires Allow/Deny before any provider request. Cards show provider/model/destination host and approximate payload/input cost. The first analysis for any provider is confirmed; subsequent paid/custom analyses over 4,000 approximate characters confirm again, unless **Remember for this session** is checked. Remembered approvals live only in SW memory (reset on SW restart or provider/model/key/endpoint changes). Estimates use chars/4 and an embedded approximate input-price table; output, repair and retry costs are excluded. Unknown model prices are unknown, not guaranteed free.
-- SW approvals are single-use, expire after two minutes, and bind extracted text/tool context, tab ID/window ID/URL and the exact settings snapshot. Foreign senders, content-script senders and bare/replayed analysis requests are rejected. Content scripts do not initiate analysis messages: results return through targeted `executeScript`; SW attaches a trusted tab/URL/origin tag after checking the active tab did not change.
-- SSH always has a separate connection card showing host/user/port/auth method, never credentials. MCP shows server/tool identity as literal text and canonical JSON arguments in an editable text field. The security-audit P1 amendment overrides the earlier draft: every tool call requires its own fresh confirmation, with no persistent allowlist or silent reuse.
-- Optional options-page passphrase uses SubtleCrypto, random salt, SHA-256 and a constant-time fixed-length digest comparison. Each wrong attempt locks for at least 60 seconds with capped doubling backoff persisted locally. This is a UI-convenience lock, not encryption or a boundary against someone who controls the profile. API keys, bridge tokens and SSH settings remain unencrypted in `chrome.storage.local` regardless of the lock; no passphrase is required unless you set one.
-- Cases/settings use only `chrome.storage.local`, never sync/localStorage. **Clear case** deletes the selected case's stored evidence, clears panel previews/tool context and pending analysis approval. Downloaded exports are not deleted. Already-dispatched provider requests cannot be recalled; clearing suppresses late panel results.
-- The SW had only one HTTP call site, in `providers.chat`; it now goes through `providerFetch`, which accepts only the exact resolved provider scheme/host/port/API path, rejects credentials and disables redirects. Bridge traffic is separate authenticated loopback WebSocket transport (default `127.0.0.1:8765`), not a second HTTP fetch bypass. Custom/local optional host permission is requested on Save and the old optional origin revoked when changed or switched away.
-- No remote executable imports, eval, CDN scripts or fonts; D3 and PDF.js are vendored. MV3's default already disallows remote scripts, so an override is not needed for that guarantee. An explicit equivalent `script-src 'self'; object-src 'self'` plus `base-uri 'none'` is included to meet the plan audit's stronger requirement.
-- Extraction parsers mutate only detached clones, never the live DOM. Optional capture deliberately scrolls/restores or navigates a user-selected Next control; it injects no markup or login/consent UI. Models have no tools and cannot choose network/SSH/MCP destinations.
-- Keys remain masked and stored only in the browser profile, sent only to the selected provider. Pairing tokens are never logged, including generation/rotation; obtain the owner-only `bridge/.token` file locally. SSH passwords/passphrases remain memory-only and are excluded from cards/logs/persistence.
-- Token-echo filtering rejects decoded literal tokens in JSON keys/values and full-token base64/base64url encodings before exposing bridge responses. **Accepted residual:** deliberately split tokens (or arbitrary encodings/transforms) can evade echo suppression; it is defense-in-depth, not a general information-flow guarantee. Never use untrusted MCP servers with sensitive credentials.
-- Friendly failure states keep scraped text available after JSON repair failure and show raw untrusted model output in a collapsed text-only section. Missing keys link to options; local/custom connectivity errors suggest checking the local server; restricted/empty pages and textless PDFs explain the limitation. Charts with fewer than two entities show an explicit empty state.
+   ```sh
+   cd /Users/sezginb/caselens
+   npm ci --prefix bridge
+   cp bridge/mcp.json.example bridge/mcp.json
+   # Edit bridge/mcp.json before starting; see below.
+   node bridge/server.js
+   ```
 
+   Do not overwrite an existing config. For bridge-only connection/SSH testing with no MCP servers, use `{"mcpServers":{}}`. The example filesystem server launches through `npx`; review its command and replace `/path/allowed/by/user` with a deliberately permitted directory. It may download a package. Never grant a sensitive directory just to complete a test. Restart the bridge after local config edits; the extension cannot add/change servers over WebSocket.
+3. On first run the terminal says the pairing token was created in the owner-only `.token` file. **It does not print the token.** Read `bridge/.token` locally in an editor and paste it into the masked pairing field; never share it in bug reports. Its file mode is `0600`.
+4. In **Provider options**, enable **MCP bridge**, use port `8765`, enter the token and save. Reopen the panel or use **Reconnect**; check the connection-status indicator. Selecting Remote over SSH also enables bridge connection use. Blank retains the saved token; it is never redisplayed.
+5. For MCP, expand **MCP tools**, refresh, select a tool and enter JSON-object arguments. **Review tool call** shows the server/tool and editable canonical arguments. Only **Confirm once** sends it; Reject sends no call. Every call requires fresh confirmation; there is no persistent tool allowlist or autonomous model-to-tool loop. Treat descriptions/results as untrusted data. **Include this result in next analysis** opts in to sending that result once as untrusted context.
+6. For SSH, select **Remote over SSH** in options; set host, port, user, auth mode, key path if applicable, remote AI port and model. The tunnel targets the remote AI service; the effective provider URL is assigned from the bridge's loopback port, not an arbitrary Base URL field. Use the panel's SSH controls to open it, review the host/user/port/auth connection card, then independently verify an unknown host's displayed SHA256 fingerprint before confirming. Changed keys are refused. Enter passwords/passphrases only in the masked panel field when needed.
+7. Keep the bridge running while using SSH/MCP. Tunnel status can be refreshed; disconnect, token rotation and bridge shutdown close tunnels. There is no automatic reconnect loop after sleep/network change. Reconnect and explicitly reopen as needed.
+
+To rotate a token, run `node bridge/server.js --rotate` in another terminal, then locally read the replacement, update options and reconnect. Never commit `bridge/.token`, `extension-id.txt`, `mcp.json` or `known_hosts.json`; these are ignored. See [bridge protocol/security details](bridge/README.md) for transport limits and accepted local-only risks, including other local processes accessing an open forwarded port and bounded availability disruption by local connection floods. Do not trust an arbitrary MCP server with credentials; token-echo suppression is defense-in-depth, not a general data-flow guarantee.
+
+## Known limitations and failure states
+
+- Text is capped at 60,000 characters; long threads truncate. Extraction is main-frame and bounded, not a complete archive of dynamic sites or embedded frames.
+- Entity merging uses normalized names/aliases, not reliable identity resolution. Correlations and model evidence need human review.
+- Case create/save/load wiring, selected-case/view alignment and capture-to-analysis integration are incomplete as described above. Automated component tests do not replace end-to-end Chrome acceptance.
+- Packaged PDF.js extracts text-layer PDFs, up to 100 pages plus the character cap. Scanned PDFs report `no-text-layer-ocr-not-supported`; no OCR. Direct PDF URLs and explicit PDF embeds are routed; a response served from an unrecognizable URL may not be detected.
+- `file:` access needs **Allow access to file URLs** on the extension card. Browser-internal pages and Chrome Web Store pages cannot be analysed.
+- Missing/wrong keys, local-server failures and malformed model responses surface errors. JSON repair is bounded; a failed repair can expose raw output in a collapsed text-only section while retaining extraction for inspection.
+- SSH requires the running bridge and remote AI server. Model availability, provider billing and network connectivity remain external dependencies.
+- No Chrome Web Store distribution yet. Manual acceptance and any P1 fixes must precede the `v0.1.0` tag.
+
+## Automated verification
+
+From the project root (after installing root and bridge dependencies):
+
+```sh
+node --test tests/
+node --test bridge/*.test.mjs bridge/test.mjs
+npm run verify-bundle
+```
+
+Bridge tests use local mock MCP/SSH/HTTP services, not real provider credentials. For the human-only Chrome session and pre-tag sign-off use [docs/DOGFOOD.md](docs/DOGFOOD.md). Documentation preparation does not claim that session has passed.
