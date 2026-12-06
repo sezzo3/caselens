@@ -14,6 +14,7 @@ Manual Chrome dogfood, P1 triage and release sign-off are pending. This is an im
 
 - Arbitrary Next-button picker is not exposed in the panel; pagination follows same-origin `rel="next"` anchors only. The plan (Task 1.8 and dependency decision) includes a picker, so this is an unimplemented UI requirement, not an explicitly deferred v0.1 simplification. It needs a separate user-picked-control flow and is not added by the case-store fix.
 - Optional capture results are not consumed by Analyse; manual Chrome acceptance remains pending.
+- Single active panel per profile is the supported usage model; concurrent multi-window panels writing to the same case store can overwrite each other's saved analyses or a case-management action (uncoordinated read-modify-write in `src/store.js`). Not a regression in the normal single-panel flow.
 
 ### Audit history
 
