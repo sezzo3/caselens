@@ -25,7 +25,7 @@ test('MCP confirmation displays exact frozen args, cancel never calls, confirm c
  assert.equal(calls.filter(c=>c.method==='tools/call').length,0);
  host.querySelector('[data-action="run"]').click();
  host.querySelector('[data-role="args"]').value='{}';
- await view.confirm(); await view.confirm();
+ await Promise.all([view.confirm(), view.confirm()]);
  assert.deepEqual(calls.find(c=>c.method==='tools/call').params,{server:'echo',name:hostile,arguments:{query:hostile}});
  assert.equal(calls.filter(c=>c.method==='tools/call').length,1);
  assert.equal(view.takeContext(),undefined);
@@ -33,12 +33,50 @@ test('MCP confirmation displays exact frozen args, cancel never calls, confirm c
  assert.equal(view.takeContext(),JSON.stringify({content:hostile}));
  assert.equal(view.takeContext(),undefined);
 });
+test('SSH Close during opening waits for real ID and server close, never publishes late up', async()=>{
+ const {document}=parseHTML('<section></section>'); const host=document.querySelector('section');
+ let resolveOpen, resolveClose; const calls=[], published=[];
+ const transport={request(method,params) { calls.push({method,params});
+  if(method==='tunnel/open') return new Promise(r=>resolveOpen=r);
+  if(method==='tunnel/close') return new Promise(r=>resolveClose=r);
+ },onTunnel:t=>published.push(t)};
+ const view=createBridgeView(host,transport,{ssh:{host:'example.test',auth:'agent'}});
+ view.openTunnel(); const opening=view.confirm();
+ host.querySelector('[data-action="close-tunnel"]').click();
+ assert.equal(calls.filter(c=>c.method==='tunnel/close').length,0);
+ assert.match(host.querySelector('[data-role="tunnel"]').textContent,/cancelling/);
+ resolveOpen({id:'real-id',status:'up',port:1234}); await Promise.resolve(); await Promise.resolve();
+ assert.deepEqual(calls.at(-1),{method:'tunnel/close',params:{id:'real-id'}});
+ assert.match(host.querySelector('[data-role="tunnel"]').textContent,/cancelling/);
+ resolveClose({status:'down'}); await opening;
+ assert.match(host.querySelector('[data-role="tunnel"]').textContent,/: down/);
+ assert.deepEqual(published,[]);
+});
+
+test('SSH cancellation close failure stays error with real ID available for retry; second opens blocked', async()=>{
+ const {document}=parseHTML('<section></section>'); const host=document.querySelector('section');
+ let resolveOpen; const calls=[]; let failClose=true;
+ const transport={request(method,params) { calls.push({method,params});
+  if(method==='tunnel/open') return new Promise(r=>resolveOpen=r);
+  if(method==='tunnel/close') return failClose ? Promise.reject(new Error('close failed')) : Promise.resolve({status:'down'});
+ }};
+ const view=createBridgeView(host,transport,{ssh:{host:'example.test'}});
+ view.openTunnel(); const opening=view.confirm(); assert.throws(()=>view.openTunnel(),/Close the existing/);
+ host.querySelector('[data-action="close-tunnel"]').click();
+ resolveOpen({id:'retry-id',status:'up'}); await assert.rejects(opening,/close failed/);
+ assert.match(host.querySelector('[data-role="tunnel"]').textContent,/: error/);
+ assert.throws(()=>view.openTunnel(),/Close the existing/);
+ failClose=false; host.querySelector('[data-action="close-tunnel"]').click(); await Promise.resolve();
+ assert.deepEqual(calls.at(-1),{method:'tunnel/close',params:{id:'retry-id'}});
+ assert.match(host.querySelector('[data-role="tunnel"]').textContent,/: down/);
+});
+
 test('SSH action gate, TOFU confirm and reject travel over transport; configured host and fingerprint remain text',async()=>{
  for(const accepted of [true,false]) {
  const {host,view,calls}=setup(); view.openTunnel(); assert.equal(calls.length,0);
  await view.confirm(); assert.ok(host.querySelector('[role="dialog"]').textContent.includes('SHA256:abc'));
  if(accepted) { await view.confirm(); assert.equal(calls.at(-1).params.confirmFingerprint,'SHA256:abc'); }
- else { await view.reject(); assert.equal(calls.at(-1).method,'tunnel/close'); assert.ok(!calls.some(c=>c.params?.confirmFingerprint)); }
+ else { await view.reject(); assert.ok(!calls.some(c=>c.method==='tunnel/close')); assert.ok(!calls.some(c=>c.params?.confirmFingerprint)); }
  assert.ok(host.textContent.includes('example.test'));
  }
 });

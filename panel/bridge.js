@@ -14,25 +14,27 @@ export class BridgeClient {
     return new Promise((resolve, reject) => {
       let settled = false;
       const fail = () => { if (!settled) { settled = true; reject(new Error('Bridge connection failed')); } };
-      const openingTimer = setTimeout(() => { fail(); this.disconnect(); this.setStatus('error'); }, this.timeoutMs);
+      const openingTimer = setTimeout(() => { fail(); if (socket !== this.socket) return; this.disconnect(); this.setStatus('error'); }, this.timeoutMs);
       socket.onopen = async () => {
+        if (socket !== this.socket || settled) return;
         try {
           await this.request('ping');
           if (socket !== this.socket) throw new Error('Disconnected');
           clearTimeout(openingTimer); settled = true; this.setStatus('connected'); resolve();
-        } catch { clearTimeout(openingTimer); fail(); this.disconnect(); this.setStatus('error'); }
+        } catch { clearTimeout(openingTimer); fail(); if (socket !== this.socket) return; this.disconnect(); this.setStatus('error'); }
       };
       socket.onmessage = event => {
         if (socket !== this.socket) return;
         try {
+          // Post-delivery UTF-16 code-unit guard, not a transport/buffering byte cap.
           if (typeof event.data !== 'string' || event.data.length > 524288) throw new Error();
           const frame = JSON.parse(event.data);
           if (!frame || frame.jsonrpc !== '2.0' || !Object.hasOwn(frame, 'id') ||
               (Object.hasOwn(frame, 'result') === Object.hasOwn(frame, 'error'))) throw new Error();
-          const entry = this.pending.get(frame.id); if (!entry) return;
+          const entry = this.pending.get(frame.id); if (!entry || entry.socket !== socket) return;
           clearTimeout(entry.timer); this.pending.delete(frame.id);
-          // Even hostile result text cannot echo the pairing secret into a view.
-          if (event.data.includes(this.#token)) { entry.reject(new Error('Bridge response contained protected data')); return; }
+          // Canonical JSON checks decoded string values AND keys, including Unicode escapes.
+          if (JSON.stringify(frame).includes(this.#token)) { entry.reject(new Error('Bridge response contained protected data')); return; }
           frame.error ? entry.reject(new Error('Bridge request rejected')) : entry.resolve(frame.result);
         } catch { this.disconnect(); this.setStatus('error'); }
       };
@@ -48,8 +50,8 @@ export class BridgeClient {
     if (!socket) return Promise.reject(new Error('Bridge disconnected'));
     const id = ++this.sequence;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error('Bridge request timed out')); }, this.timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
+      const timer = setTimeout(() => { if (socket !== this.socket) return; this.pending.delete(id); reject(new Error('Bridge request timed out')); }, this.timeoutMs);
+      this.pending.set(id, { resolve, reject, timer, socket });
       try { socket.send(JSON.stringify({ jsonrpc: '2.0', id, method, params, token: this.#token })); }
       catch { clearTimeout(timer); this.pending.delete(id); reject(new Error('Bridge send failed')); }
     });

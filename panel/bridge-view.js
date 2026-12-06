@@ -32,12 +32,13 @@ export function createBridgeView(host, transport, settings = {}) {
   const password = el('input', 'ssh-secret'); password.type = 'password'; password.autocomplete = 'off';
   password.setAttribute('aria-label', 'SSH password or key passphrase (memory only)'); host.append(password);
   button('open-tunnel', 'Open SSH tunnel', openTunnel);
-  button('close-tunnel', 'Close SSH tunnel', async () => { await transport.request('tunnel/close', { id: tunnelState.id }); tunnelState.status = 'down'; renderTunnel(); });
+  button('close-tunnel', 'Close SSH tunnel', closeTunnel);
   const modal = el('section', 'confirmation'); modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-label', 'Confirm bridge action'); modal.hidden = true;
   const details = el('pre', 'confirmation-data'); modal.append(details); host.append(modal);
   button('confirm', 'Confirm once', confirm, modal); button('reject', 'Reject', reject, modal);
   let catalog = [], pending = null, result;
   let tunnelState = { status: 'down' };
+  let generation = 0, opening = null;
   function renderTunnel() {
     tunnel.textContent = `Tunnel ${settings.ssh?.host || '(not configured)'}: ${tunnelState.status}; loopback port ${tunnelState.port || '—'}; host fingerprint ${tunnelState.fingerprint || 'not yet reported'}`;
   }
@@ -45,7 +46,7 @@ export function createBridgeView(host, transport, settings = {}) {
   function setStatus(value) {
     status.textContent = ['connected', 'disconnected', 'error'].includes(value) ? value : 'error';
     status.dataset.state = status.textContent;
-    if (value !== 'connected') { pending = null; modal.hidden = true; result = undefined; include.checked = false; tunnelState = { status: 'down' }; renderTunnel(); }
+    if (value !== 'connected') { generation++; if (opening) opening.cancelled = true; opening = null; pending = null; modal.hidden = true; result = undefined; include.checked = false; tunnelState = { status: 'down' }; renderTunnel(); }
   }
   async function refresh() {
     const response = await transport.request('tools/list'); catalog = response.tools || [];
@@ -57,6 +58,7 @@ export function createBridgeView(host, transport, settings = {}) {
   }
   tools.addEventListener('change', () => { description.textContent = catalog[Number(tools.value)]?.description || ''; });
   function openTunnel() {
+    if (opening || tunnelState.id) throw new Error('Close the existing tunnel first');
     if (!settings.ssh?.host) throw new Error('Configure SSH in options');
     const { host, port, user, auth, keyPath, remotePort } = settings.ssh;
     const params = { host, port, user, authMode: auth, keyPath, remotePort };
@@ -68,15 +70,54 @@ export function createBridgeView(host, transport, settings = {}) {
   async function confirm() {
     const action = pending; if (!action) return; pending = null; modal.hidden = true;
     if (action.kind === 'tool') { result = JSON.stringify(await transport.request('tools/call', action.params)); output.textContent = result; include.checked = false; return; }
-    tunnelState = { ...tunnelState, ...await transport.request('tunnel/open', action.params) }; renderTunnel();
-    if (tunnelState.status === 'confirmation-required') show('tofu', { ...action.params, confirmFingerprint: tunnelState.fingerprint }, `First connection — verify this SSH host key independently.\n${tunnelState.host}:${tunnelState.port}\n${tunnelState.fingerprint}`);
-    else if (tunnelState.status === 'up') transport.onTunnel?.(tunnelState);
+    if (opening || tunnelState.id) throw new Error('Close the existing tunnel first');
+    // Reserve a local operation before dispatch. Close cancels this exact operation,
+    // then waits for its real server ID and acknowledged teardown (never close(undefined)).
+    const operation = { generation: ++generation, cancelled: false, done: null };
+    opening = operation; tunnelState = { status: 'opening' }; renderTunnel();
+    operation.done = (async () => {
+      try {
+        const opened = await transport.request('tunnel/open', action.params);
+        if (operation.cancelled || operation.generation !== generation) {
+          if (opened.id) {
+            if (operation.generation === generation) tunnelState = { ...opened, status: 'cancelling' };
+            await transport.request('tunnel/close', { id: opened.id });
+          }
+          if (operation.generation === generation) { tunnelState = { status: 'down' }; renderTunnel(); }
+          return;
+        }
+        tunnelState = opened; renderTunnel();
+        if (opened.status === 'confirmation-required') show('tofu', { ...action.params, confirmFingerprint: opened.fingerprint }, `First connection — verify this SSH host key independently.\n${opened.host}:${opened.port}\n${opened.fingerprint}`);
+        else if (opened.status === 'up') transport.onTunnel?.(opened);
+      } catch (error) {
+        if (operation.generation === generation) { tunnelState.status = 'error'; renderTunnel(); }
+        throw error;
+      } finally { if (opening === operation) opening = null; }
+    })();
+    await operation.done;
+  }
+  async function closeTunnel() {
+    pending = null; modal.hidden = true;
+    if (opening) {
+      opening.cancelled = true; tunnelState.status = 'cancelling'; renderTunnel();
+      return opening.done;
+    }
+    if (!tunnelState.id) { tunnelState = { status: 'down' }; renderTunnel(); return; }
+    const id = tunnelState.id, current = ++generation;
+    tunnelState.status = 'closing'; renderTunnel();
+    try {
+      await transport.request('tunnel/close', { id });
+      if (current === generation) { tunnelState = { status: 'down' }; renderTunnel(); }
+    } catch (error) {
+      if (current === generation) { tunnelState.status = 'error'; renderTunnel(); }
+      throw error;
+    }
   }
   async function reject() {
     const action = pending; pending = null; modal.hidden = true;
     if (action?.kind === 'tofu') {
-      // Existing bridge protocol: close with no allocated id acknowledges cancellation.
-      await transport.request('tunnel/close', { id: null }); tunnelState.status = 'down'; renderTunnel();
+      // A TOFU probe has no allocated tunnel. Dismiss locally, not a fake server close.
+      tunnelState = { status: 'down' }; renderTunnel();
     }
   }
   renderTunnel();
