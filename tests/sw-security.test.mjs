@@ -15,6 +15,11 @@ test('SW rejects foreign/content senders, bare analysis, denial and replay; pref
  const request=message=>new Promise(resolve=>{const waiting=handle(message,sender,resolve);if(!waiting)resolve(undefined);});
  assert.equal(handle({type:'ANALYSE_ACTIVE_TAB'},{...sender,tab},()=>{}),false);
  assert.equal(handle({type:'ANALYSE_ACTIVE_TAB'},{...sender,id:'foreign'},()=>{}),false);
+ for(const message of [{type:'BRIDGE_CONNECT'},{type:'BRIDGE_RPC',method:'tools/call'},{type:'BRIDGE_RPC',method:'tunnel/open'}]) {
+  for(const invalidSender of [{...sender,id:'foreign'},{...sender,tab},{...sender,url:chrome.runtime.getURL('src/options.html')},{...sender,url:'https://evil.test'}, {id:'extension'}]) {
+   assert.equal(handle({...message,origin:sender.url},invalidSender,()=>assert.fail('Unauthorized callback')),false);
+  }
+ }
  assert.equal((await request({type:'ANALYSE_ACTIVE_TAB'})).ok,false); assert.equal(calls,0);
  extraction.text=''; const empty=await request({type:'PREPARE_ANALYSIS'}); assert.equal(empty.ok,false); assert.match(empty.error,/No readable text/); assert.equal(calls,0); extraction.text='Scraped evidence';
  delete settings.apiKey; const missing=await request({type:'PREPARE_ANALYSIS'}); assert.equal(missing.ok,false); assert.match(missing.error,/Set your LLM key in options/); assert.equal(calls,0); settings.apiKey='fake';

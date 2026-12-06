@@ -24,6 +24,26 @@ test('single use analysis permits bind tab, settings, payload and expire; deny s
  p=gate.prepare({text:'evidence'},settings,tab); const allowed=gate.consume(p.id,{allowed:true,remember:true},settings,tab); assert.equal(allowed.extraction.text,'evidence');
  assert.equal(gate.prepare({text:'x'.repeat(5000)},settings,tab).required,false);
 });
+test('analysis approval cannot follow the same tab into another window',()=>{
+ const gate=new AnalysisGate(); const settings={provider:'openai'};
+ const tab={id:1,windowId:2,url:'https://example.test'};
+ const prepared=gate.prepare({text:'evidence'},settings,tab);
+ assert.throws(()=>gate.consume(prepared.id,{allowed:true},settings,{...tab,windowId:3}),/changed/i);
+});
+test('profile lock UI explicitly discloses unencrypted local secrets; no approval persistence wiring remains',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const html=await readFile(new URL('../src/options.html',import.meta.url),'utf8');
+ const {document}=parseHTML(html);
+ const copy=document.querySelector('#new-passphrase').closest('fieldset').textContent;
+ assert.match(copy,/UI.convenience/i); assert.match(copy,/not encryption/i);
+ assert.match(copy,/API keys.*SSH settings.*chrome\.storage\.local/i);
+ assert.equal(document.querySelector('#revoke-tools'),null);
+ for(const path of ['../panel/panel.js','../panel/bridge-view.js','../src/options.js','../src/confirm.js']) {
+  const source=await readFile(new URL(path,import.meta.url),'utf8');
+  assert.doesNotMatch(source,/allowedTools|allow-always|AllowAlways|saveAllowedTools|setAllowedTools/);
+  assert.doesNotMatch(source,/localStorage|storage\.sync/);
+ }
+});
 test('clear case deletes all local case evidence but leaves provider settings',async()=>{
  let data={'caselens.cases':{one:{text:'secret'},two:{text:'other'}},apiKey:'keep'};
  const storage={get:async()=>structuredClone(data),set:async(v)=>Object.assign(data,v)};
@@ -37,14 +57,26 @@ test('optional lock hashes with random salt, constant-length compare, and persis
  assert.equal(await options.unlockOptions('wrong',storage,1000),false); assert.equal(state.optionsLock.lockedUntil,61000);
  assert.equal(await options.unlockOptions('sample',storage,2000),false); assert.equal(await options.unlockOptions('sample',storage,61001),true);
 });
-test('tool allowlist persists exact tuple only on explicit approval, subsequent calls bypass; revocation gates',async()=>{
- const {document}=parseHTML('<section></section>'); const host=document.querySelector('section'); const calls=[]; let saved;
- const settings={allowedTools:[],saveAllowedTools:async(v)=>{saved=structuredClone(v);}};
+test('legacy stored approvals cannot bypass fresh confirmation for two identical tool calls',async()=>{
+ const {document}=parseHTML('<section></section>'); const host=document.querySelector('section'); const calls=[];
+ // Simulate old chrome.storage.local state and the old persistence callback.
+ const settings={allowedTools:[['s','echo']],saveAllowedTools:async()=>assert.fail('Must never persist approvals')};
  const view=createBridgeView(host,{request:async(method,params)=>{calls.push({method,params});return method==='tools/list'?{tools:[{server:'s',name:'echo'}]}:{content:'ok'};}},settings);
- await view.refresh(); host.querySelector('[data-action="run"]').click();
- host.querySelector('[data-role="allow-always"]').checked=true; await view.confirm(); assert.deepEqual(saved,[['s','echo']]);
- host.querySelector('[data-action="run"]').click(); await new Promise(r=>setTimeout(r,0)); assert.equal(calls.filter(c=>c.method==='tools/call').length,2);
- settings.allowedTools=[]; host.querySelector('[data-action="run"]').click(); assert.equal(calls.filter(c=>c.method==='tools/call').length,2);
+ await view.refresh();
+ for(let count=0;count<2;count++) {
+  host.querySelector('[data-action="run"]').click(); await Promise.resolve();
+  assert.equal(calls.filter(c=>c.method==='tools/call').length,count);
+  assert.equal(host.querySelector('[role="dialog"]').hidden,false);
+  assert.equal(host.querySelector('[data-role="allow-always"]'),null);
+  assert.match(host.querySelector('[data-role="confirmation-data"]').textContent,/Server: s\nTool: echo/);
+  await view.confirm();
+  assert.equal(calls.filter(c=>c.method==='tools/call').length,count+1);
+  assert.equal(host.querySelector('[role="dialog"]').hidden,true);
+  await view.confirm(); assert.equal(calls.filter(c=>c.method==='tools/call').length,count+1);
+ }
+ assert.deepEqual(calls.filter(c=>c.method==='tools/call').map(c=>c.params),[
+  {server:'s',name:'echo',arguments:{}},{server:'s',name:'echo',arguments:{}}
+ ]);
 });
 test('bridge never prints pairing tokens even when legacy print flag is true', async()=>{
  const {mkdtemp,rm}=await import('node:fs/promises'); const {join}=await import('node:path');

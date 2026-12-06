@@ -5,7 +5,7 @@ export function estimateCost(chars, model) {
 }
 export function needsConfirmation(action, settings = {}, sessionState = {}) {
   if (action.type === 'ssh') return true;
-  if (action.type === 'mcp') return !(settings.allowedTools || []).some(([server, name]) => server === action.server && name === action.name);
+  if (action.type === 'mcp') return true;
   if (action.type !== 'analysis') return true;
   const provider = settings.provider || 'llmgate';
   if (sessionState.rememberedProviders?.includes(provider)) return false;

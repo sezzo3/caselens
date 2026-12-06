@@ -103,7 +103,7 @@ async function prepareAnalysis(toolContext) {
   const [before] = await chrome.tabs.query({active:true,currentWindow:true});
   const extraction = await extractActiveTab();
   const [after] = await chrome.tabs.query({active:true,currentWindow:true});
-  if (before?.id !== after?.id || before?.url !== after?.url) throw new Error('Active page changed during extraction; try again.');
+  if (before?.id !== after?.id || before?.windowId !== after?.windowId || before?.url !== after?.url) throw new Error('Active page changed during extraction; try again.');
   const settings = await analysisSettings();
   if (['llmgate','openai','anthropic','openrouter'].includes(settings.provider || 'llmgate') && !settings.apiKey) throw new Error('Set your LLM key in options');
   extraction.originTag = {tabId:after.id,url:after.url,origin:new URL(after.url).origin};

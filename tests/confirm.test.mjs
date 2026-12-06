@@ -13,11 +13,11 @@ test('analysis confirmation truth table: first, large, remembered, local and SSH
   assert.equal(confirm.needsConfirmation({type:'analysis',chars:100},settings,{seenProviders:[provider]}),false,provider+' subsequent');
  }
 });
-test('SSH always gates; MCP approvals are scoped to exact server/tool tuple',()=>{
+test('SSH and MCP always gate even with legacy persisted approvals',()=>{
  assert.equal(confirm.needsConfirmation({type:'ssh'}, {}, {rememberedProviders:['ssh']}),true);
  const action={type:'mcp',server:'s',name:'tool'};
  assert.equal(confirm.needsConfirmation(action,{},{}),true);
- assert.equal(confirm.needsConfirmation(action,{allowedTools:[['s','tool']]},{}),false);
+ assert.equal(confirm.needsConfirmation(action,{allowedTools:[['s','tool']]},{}),true);
  assert.equal(confirm.needsConfirmation({...action,server:'other'},{allowedTools:[['s','tool']]},{}),true);
 });
 test('approximate cost is positive for priced models and zero for local/SSH or unknown',()=>{

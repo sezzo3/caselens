@@ -33,6 +33,22 @@ test('MCP confirmation displays exact frozen args, cancel never calls, confirm c
  assert.equal(view.takeContext(),JSON.stringify({content:hostile}));
  assert.equal(view.takeContext(),undefined);
 });
+test('MCP confirmation has editable canonical JSON and invalid edits never dispatch', async()=>{
+ const {host,view,calls}=setup(); await view.refresh();
+ host.querySelector('[data-role="args"]').value=JSON.stringify({original:true});
+ host.querySelector('[data-action="run"]').click();
+ const editor=host.querySelector('[data-role="confirmation-args"]');
+ assert.ok(editor); assert.equal(editor.hidden,false);
+ assert.equal(editor.value,JSON.stringify({original:true},null,2));
+ for(const invalid of ['{bad','[]','null']) {
+  editor.value=invalid; await assert.rejects(view.confirm());
+  assert.equal(calls.filter(c=>c.method==='tools/call').length,0);
+  assert.equal(host.querySelector('[role="dialog"]').hidden,false);
+ }
+ editor.value=JSON.stringify({query:hostile}); await view.confirm();
+ assert.deepEqual(calls.at(-1).params.arguments,{query:hostile});
+ assert.equal(host.querySelector('img'),null);
+});
 test('SSH Close during opening waits for real ID and server close, never publishes late up', async()=>{
  const {document}=parseHTML('<section></section>'); const host=document.querySelector('section');
  let resolveOpen, resolveClose; const calls=[], published=[];

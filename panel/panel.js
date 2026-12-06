@@ -8,15 +8,13 @@ async function bridgeMessage(message) {
   if (!response?.ok) throw new Error('Bridge unavailable');
   return response.result;
 }
-const bridgeSettings = await chrome.storage.local.get(['ssh', 'provider', 'bridge', 'allowedTools']);
+const bridgeSettings = await chrome.storage.local.get(['ssh', 'provider', 'bridge']);
 bridgeView = createBridgeView(document.querySelector('#bridge-view'), {
   request: (method, params) => bridgeMessage({ type: 'BRIDGE_RPC', method, params }),
   connect: async () => {
     const result = await bridgeMessage({ type: 'BRIDGE_CONNECT' }); bridgeView.setStatus(result.status);
   },
-}, { ssh: bridgeSettings.ssh, allowedTools:bridgeSettings.allowedTools || [],
-  saveAllowedTools: allowedTools => chrome.storage.local.set({allowedTools}),
-});
+}, { ssh: bridgeSettings.ssh });
 if (bridgeSettings.bridge?.enabled || bridgeSettings.provider === 'ssh') {
   try {
     const result = await bridgeMessage({ type: 'BRIDGE_CONNECT' });
@@ -27,7 +25,6 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (sender.id === chrome.runtime.id && message?.type === 'BRIDGE_STATUS') bridgeView.setStatus(message.status);
 });
 
-chrome.storage.onChanged.addListener((changes,area) => { if (area === 'local' && changes.allowedTools) bridgeView.setAllowedTools(changes.allowedTools.newValue); });
 const confirmation = createConfirmation(document.querySelector('#analysis-confirmation'));
 const chartView = createChartView(document.querySelector('#chart-view'));
 chartView.showDemo();

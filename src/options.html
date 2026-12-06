@@ -43,9 +43,8 @@
     </fieldset>
     <fieldset><legend>Optional profile lock</legend>
       <label>Set or replace CaseLens passphrase (optional) <input id="new-passphrase" type="password" autocomplete="new-password"></label>
-      <p>Salted SHA-256 profile convenience lock, not encryption or protection from someone with browser-profile access. Failed attempts wait 60 seconds, doubling up to 32 minutes.</p>
+      <p>UI-convenience lock only, not encryption or protection from someone with browser-profile access. API keys, bridge tokens and SSH settings remain unencrypted in chrome.storage.local regardless of this lock. The passphrase uses salted SHA-256. Failed attempts wait 60 seconds, doubling up to 32 minutes.</p>
     </fieldset>
-    <button id="revoke-tools" type="button">Revoke all always-allowed MCP tools</button>
     <button type="submit">Save options</button>
   </form>
   <p id="options-status" role="status"></p>

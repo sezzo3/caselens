@@ -102,9 +102,6 @@ async function initOptions() {
     });
   }
   form.hidden = false;
-  document.querySelector('#revoke-tools').addEventListener('click', async () => {
-    await storage.set({allowedTools:[]}); document.querySelector('#options-status').textContent = 'All tool approvals revoked.';
-  });
   const provider = document.querySelector('#provider');
   const apiKey = document.querySelector('#api-key');
   const bridgeToken = document.querySelector('#bridge-token');
