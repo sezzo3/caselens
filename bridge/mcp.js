@@ -5,9 +5,13 @@ import { dirname, resolve } from 'node:path';
 
 const MAX_RESULT_BYTES = 256 * 1024;
 const MAX_SERVERS = 16;
-const withTimeout = async (promise, ms, controller) => {
+const withTimeout = async (promise, ms, controller, signal) => {
+  const onAbort = () => controller.abort(signal.reason);
+  if (signal?.aborted) onAbort();
+  else signal?.addEventListener('abort', onAbort, { once: true });
   const timer = setTimeout(() => controller.abort(new Error('MCP request timed out')), ms);
-  try { return await promise; } finally { clearTimeout(timer); }
+  try { return await promise; }
+  finally { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); }
 };
 const bounded = value => {
   const text = JSON.stringify(value);
@@ -40,7 +44,8 @@ export class MCPManager {
         args: server.args.map(String),
         cwd: server.cwd ? resolve(server.cwd) : dirname(this.configPath),
         env,
-        stderr: 'pipe'
+        stderr: 'pipe',
+        maxBufferSize: MAX_RESULT_BYTES
       });
       const client = new Client({ name: 'caselens-bridge', version: '0.1.0' }, { capabilities: {} });
       const controller = new AbortController();
@@ -50,11 +55,11 @@ export class MCPManager {
     }));
   }
 
-  async listTools() {
+  async listTools({ signal } = {}) {
     const tools = [];
     for (const [server, { client }] of this.clients) {
       const controller = new AbortController();
-      const result = await withTimeout(client.listTools({}, { signal: controller.signal, timeout: this.timeoutMs }), this.timeoutMs, controller);
+      const result = await withTimeout(client.listTools({}, { signal: controller.signal, timeout: this.timeoutMs }), this.timeoutMs, controller, signal);
       for (const tool of bounded(result).tools) {
         tools.push({ server, name: tool.name, description: tool.description ?? '', inputSchema: tool.inputSchema ?? {} });
       }
@@ -62,13 +67,13 @@ export class MCPManager {
     return tools;
   }
 
-  async callTool({ server, name, arguments: args = {} }) {
+  async callTool({ server, name, arguments: args = {} }, { signal } = {}) {
     const entry = this.clients.get(server);
     if (!entry || typeof name !== 'string' || !args || Array.isArray(args) || typeof args !== 'object') throw new Error('Unknown MCP server or invalid arguments');
     const controller = new AbortController();
     const result = await withTimeout(entry.client.callTool({ name, arguments: args }, undefined, {
       signal: controller.signal, timeout: this.timeoutMs
-    }), this.timeoutMs, controller);
+    }), this.timeoutMs, controller, signal);
     return bounded(result); // Descriptions/results remain untrusted data for the extension.
   }
 

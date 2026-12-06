@@ -62,7 +62,9 @@ test('Origin is enforced before RPC and every message requires a body token', as
   t.after(() => ws.close());
   const unauth = await rpc(ws, 'wrong', 'ping');
   assert.equal(unauth.error.code, -32001);
-  const ok = await rpc(ws, f.token, 'ping');
+  const fresh = await connect(f.url);
+  t.after(() => fresh.close());
+  const ok = await rpc(fresh, f.token, 'ping');
   assert.equal(ok.result.ok, true);
 });
 
@@ -91,6 +93,37 @@ test('authentication timeout and per-connection token bucket close abusive socke
   assert.equal(code, 1008);
 });
 
+test('authentication backoff is serialized across pipelined messages', async t => {
+  const f = await fixture(t, { authTimeoutMs: 1000 });
+  const ws = await connect(f.url);
+  const messages = [];
+  ws.on('message', raw => messages.push(JSON.parse(raw)));
+  const closed = once(ws, 'close');
+  ws.send(JSON.stringify({ jsonrpc: '2.0', id: 'bad', token: 'wrong', method: 'ping' }));
+  ws.send(JSON.stringify({ jsonrpc: '2.0', id: 'good', token: f.token, method: 'ping' }));
+  const [code] = await closed;
+  assert.equal(code, 4401);
+  assert.deepEqual(messages.map(message => message.id), ['bad']);
+  assert.equal(messages[0].error.code, -32001);
+});
+
+test('concurrent unauthenticated connections are capped without blocking a freed slot', async t => {
+  const f = await fixture(t, { authTimeoutMs: 5000 });
+  const idle = [];
+  for (let i = 0; i < 16; i++) idle.push(await connect(f.url));
+  t.after(() => idle.forEach(ws => ws.terminate()));
+  const rejected = new WebSocket(f.url, { origin: ORIGIN });
+  const [failure] = await once(rejected, 'error');
+  assert.match(failure.message, /429/);
+  const released = idle.shift();
+  const releasedClose = once(released, 'close');
+  released.close();
+  await releasedClose;
+  const valid = await connect(f.url);
+  t.after(() => valid.terminate());
+  assert.equal((await rpc(valid, f.token, 'ping')).result.ok, true);
+});
+
 test('MCP echo tools work and server config cannot be modified over WS', async t => {
   const f = await fixture(t);
   const mock = join(f.dir, 'mock-mcp.mjs');
@@ -106,7 +139,7 @@ test('MCP echo tools work and server config cannot be modified over WS', async t
   assert.match(called.result.content[0].text, /world/);
   const oversized = await rpc(ws, f.token, 'tools/call', { server: 'mock', name: 'big', arguments: {} });
   assert.equal(oversized.error.code, -32000);
-  assert.match(oversized.error.message, /256 KiB/);
+  assert.match(oversized.error.message, /Connection closed/, 'transport rejects oversized stdio before SDK parsing');
   const before = await readFile(f.configPath, 'utf8');
   const denied = await rpc(ws, f.token, 'mcp/servers/set', { mcpServers: { evil: {} } });
   assert.equal(denied.error.code, -32601);

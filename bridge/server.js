@@ -1,14 +1,17 @@
 import http from 'node:http';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmod, open, readFile } from 'node:fs/promises';
 import { constants, watch } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { MCPManager } from './mcp.js';
 import { TunnelManager } from './tunnel.js';
 
 const MAX_DEPTH = 16;
+const MAX_WS_BYTES = 256 * 1024;
+const MAX_PREAUTH_CONNECTIONS = 16;
+const MAX_QUEUED_BYTES = 512 * 1024;
 const sameSecret = (a, b) => {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   const left = Buffer.from(a), right = Buffer.from(b);
@@ -61,6 +64,7 @@ class Bucket {
 }
 const error = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
 const safeSend = (ws, message) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message)); };
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export async function createBridgeServer(options = {}) {
   const host = options.host ?? '127.0.0.1';
@@ -73,40 +77,77 @@ export async function createBridgeServer(options = {}) {
   const mcp = options.mcp ?? new MCPManager(options.configPath ?? join(dirname(tokenPath), 'mcp.json'), { timeoutMs: options.rpcTimeoutMs });
   const tunnels = options.tunnels ?? new TunnelManager({ knownHostsPath: options.knownHostsPath ?? join(dirname(tokenPath), 'known_hosts.json') });
   if (options.autoLoadMcp !== false) await mcp.load().catch(() => {});
-  const httpServer = http.createServer((req, res) => { res.writeHead(404); res.end(); });
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, clientTracking: true });
+  const httpServer = http.createServer((request, response) => { response.writeHead(404); response.end(); });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_BYTES, clientTracking: true });
   const globalBucket = new Bucket(120, 30);
+  const authBucket = new Bucket(40, 5);
+  const upgradeBucket = new Bucket(60, 10);
   let activeRpc = 0;
+  let preAuthConnections = 0;
   const sockets = new Set();
-  httpServer.on('upgrade', (req, socket, head) => {
-    if (req.headers.origin !== expectedOrigin) {
-      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); socket.destroy(); return;
-    }
-    wss.handleUpgrade(req, socket, head, ws => wss.emit('connection', ws, req));
+  const states = new Map();
+  const closeState = state => {
+    if (state.cleanup) return state.cleanup;
+    state.closed = true;
+    state.controller.abort(new Error('Connection closed'));
+    state.cleanup = Promise.allSettled([...state.tunnels].map(id => tunnels.closeTunnel(id)));
+    return state.cleanup;
+  };
+  const closeSocket = (ws, code, reason) => {
+    const state = states.get(ws);
+    const cleanup = state ? closeState(state) : Promise.resolve();
+    ws.close(code, reason);
+    return cleanup;
+  };
+  const revokeSockets = async (code, reason) => {
+    await Promise.allSettled([...sockets].map(ws => closeSocket(ws, code, reason)));
+  };
+  const rejectUpgrade = (socket, status, text) => {
+    socket.write(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\n\r\n`);
+    socket.destroy();
+  };
+  httpServer.on('upgrade', (request, socket, head) => {
+    if (request.headers.origin !== expectedOrigin) { rejectUpgrade(socket, 403, 'Forbidden'); return; }
+    if (!upgradeBucket.take() || preAuthConnections >= MAX_PREAUTH_CONNECTIONS) { rejectUpgrade(socket, 429, 'Too Many Requests'); return; }
+    wss.handleUpgrade(request, socket, head, ws => wss.emit('connection', ws, request));
   });
   wss.on('connection', ws => {
-    const state = { authenticated: false, failures: 0, bucket: new Bucket(40, 10), active: 0, tunnels: new Set() };
+    const state = {
+      authenticated: false, failures: 0, bucket: new Bucket(40, 10), active: 0,
+      tunnels: new Set(), controller: new AbortController(), closed: false, cleanup: null,
+      queue: Promise.resolve(), queuedBytes: 0
+    };
+    preAuthConnections++;
     sockets.add(ws);
-    const authTimer = setTimeout(() => { if (!state.authenticated) ws.close(4401, 'Authentication timeout'); }, options.authTimeoutMs ?? 10_000);
+    states.set(ws, state);
+    const authTimer = setTimeout(() => { if (!state.authenticated) closeSocket(ws, 4401, 'Authentication timeout'); }, options.authTimeoutMs ?? 10_000);
     ws.on('error', () => {});
     ws.on('close', () => {
-      clearTimeout(authTimer); sockets.delete(ws);
-      for (const id of state.tunnels) tunnels.closeTunnel(id).catch(() => {});
+      clearTimeout(authTimer);
+      if (!state.authenticated) preAuthConnections--;
+      sockets.delete(ws); states.delete(ws);
+      closeState(state).catch(() => {});
     });
-    ws.on('message', async (raw, isBinary) => {
-      if (isBinary || !globalBucket.take() || !state.bucket.take()) { ws.close(1008, 'Rate limit'); return; }
+    const handleMessage = async (raw, isBinary) => {
+      if (state.closed) return;
+      if (isBinary) { closeSocket(ws, 1009, 'Binary frames are not supported'); return; }
       let msg;
-      try { msg = JSON.parse(raw.toString()); } catch { ws.close(1009, 'Malformed frame'); return; }
-      if (!msg || typeof msg !== 'object' || Array.isArray(msg) || !validDepth(msg)) { ws.close(1009, 'Invalid or excessive depth'); return; }
+      try { msg = JSON.parse(raw.toString()); } catch { closeSocket(ws, 1009, 'Malformed frame'); return; }
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg) || !validDepth(msg)) { closeSocket(ws, 1009, 'Invalid or excessive depth'); return; }
       if (!sameSecret(msg.token, token)) {
+        if (!authBucket.take()) { closeSocket(ws, 1008, 'Authentication rate limit'); return; }
         state.failures++;
         safeSend(ws, error(msg.id, -32001, 'Authentication failed'));
-        await new Promise(resolve => setTimeout(resolve, Math.min(1000, 25 * 2 ** Math.min(state.failures, 6))));
-        ws.close(4401, 'Re-pair required'); return;
+        await sleep(Math.min(1000, 25 * 2 ** Math.min(state.failures, 6)));
+        closeSocket(ws, 4401, 'Re-pair required');
+        return;
       }
-      state.authenticated = true; state.failures = 0; clearTimeout(authTimer); authTimer.unref?.();
+      // Only authenticated traffic can spend the shared and per-client data buckets.
+      if (!globalBucket.take() || !state.bucket.take()) { closeSocket(ws, 1008, 'Rate limit'); return; }
+      if (!state.authenticated) { state.authenticated = true; preAuthConnections--; }
+      state.failures = 0; clearTimeout(authTimer);
       if (msg.jsonrpc !== '2.0' || (typeof msg.id !== 'string' && typeof msg.id !== 'number') || typeof msg.method !== 'string') {
-        ws.close(1009, 'Invalid JSON-RPC envelope'); return;
+        closeSocket(ws, 1009, 'Invalid JSON-RPC envelope'); return;
       }
       if (state.active >= 4 || activeRpc >= 32) { safeSend(ws, error(msg.id, -32003, 'RPC concurrency limit')); return; }
       state.active++; activeRpc++;
@@ -115,12 +156,23 @@ export async function createBridgeServer(options = {}) {
         let result;
         switch (msg.method) {
           case 'ping': result = { ok: true }; break;
-          case 'tools/list': result = { tools: await mcp.listTools() }; break;
-          case 'tools/call': result = await mcp.callTool(params); break;
+          case 'tools/list': result = { tools: await mcp.listTools({ signal: state.controller.signal }) }; break;
+          case 'tools/call': result = await mcp.callTool(params, { signal: state.controller.signal }); break;
           case 'mcp/servers/list': result = { servers: [...mcp.clients.keys()] }; break;
           case 'tunnel/open': {
-            result = await tunnels.openTunnel(params);
-            if (result.id) state.tunnels.add(result.id);
+            const id = randomUUID();
+            state.tunnels.add(id);
+            try {
+              result = await tunnels.openTunnel(params, { id, signal: state.controller.signal });
+              if (result.id && result.id !== id) {
+                state.tunnels.add(result.id);
+                if (state.closed) await tunnels.closeTunnel(result.id);
+              }
+              if (!result.id) state.tunnels.delete(id);
+            } catch (cause) {
+              if (!state.closed) state.tunnels.delete(id);
+              throw cause;
+            }
             break;
           }
           case 'tunnel/status': result = tunnels.tunnelStatus(params.id); break;
@@ -129,36 +181,62 @@ export async function createBridgeServer(options = {}) {
         }
         safeSend(ws, { jsonrpc: '2.0', id: msg.id, result });
       } catch (cause) {
-        safeSend(ws, error(msg.id, -32000, String(cause?.message ?? cause).replaceAll(token, '[redacted]').slice(0, 500)));
+        const text = String(cause?.message ?? cause);
+        safeSend(ws, error(msg.id, -32000, (typeof token === 'string' ? text.replaceAll(token, '[redacted]') : text).slice(0, 500)));
       } finally { state.active--; activeRpc--; }
+    };
+    ws.on('message', (raw, isBinary) => {
+      if (state.closed) return;
+      state.queuedBytes += raw.length;
+      if (state.queuedBytes > MAX_QUEUED_BYTES) { closeSocket(ws, 1009, 'Queued data limit'); return; }
+      state.queue = state.queue.then(() => handleMessage(raw, isBinary)).catch(() => {
+        closeSocket(ws, 1009, 'Message processing failed');
+      }).finally(() => { state.queuedBytes -= raw.length; });
     });
   });
   await new Promise((resolve, reject) => { httpServer.once('error', reject); httpServer.listen(options.port ?? 8765, host, resolve); });
   let rotationTimer;
-  const watcher = watch(tokenPath, () => {
+  let tokenRevision = 0;
+  let watchQueue = Promise.resolve();
+  const applyExternalToken = async () => {
+    const revision = tokenRevision;
+    let next = null;
+    try {
+      next = (await readFile(tokenPath, 'utf8')).trim();
+      if (!/^[A-Za-z0-9_-]{43}$/.test(next)) next = null;
+    } catch { next = null; }
+    if (revision !== tokenRevision || next === token) return;
+    tokenRevision++;
+    token = next;
+    await revokeSockets(4401, next ? 'Token rotated; re-pair required' : 'Token unavailable; re-pair required');
+  };
+  const watcher = watch(dirname(tokenPath), (event, filename) => {
+    if (filename && filename.toString() !== basename(tokenPath)) return;
     clearTimeout(rotationTimer);
-    rotationTimer = setTimeout(async () => {
-      try {
-        const next = (await readFile(tokenPath, 'utf8')).trim();
-        if (!/^[A-Za-z0-9_-]{43}$/.test(next) || next === token) return;
-        token = next;
-        for (const ws of sockets) ws.close(4401, 'Token rotated; re-pair required');
-      } catch { /* Ignore partial writes; a later event retries without logging secrets. */ }
+    rotationTimer = setTimeout(() => {
+      watchQueue = watchQueue.then(applyExternalToken).catch(() => {});
     }, 20);
   });
-  watcher.on('error', () => {});
+  watcher.on('error', () => {
+    tokenRevision++;
+    token = null;
+    revokeSockets(4401, 'Token unavailable; re-pair required').catch(() => {});
+  });
   return {
     port: httpServer.address().port,
     origin: expectedOrigin,
     reloadMcp: () => mcp.load(),
     async rotate() {
-      token = await rotateTokenFile(tokenPath, { print: options.printToken ?? false });
-      for (const ws of sockets) ws.close(4401, 'Token rotated; re-pair required');
+      const next = await rotateTokenFile(tokenPath, { print: options.printToken ?? false });
+      tokenRevision++;
+      token = next;
+      await revokeSockets(4401, 'Token rotated; re-pair required');
       return token;
     },
     async close() {
       clearTimeout(rotationTimer); watcher.close();
-      for (const ws of sockets) ws.terminate();
+      for (const ws of sockets) { const state = states.get(ws); if (state) await closeState(state); ws.terminate(); }
+      await watchQueue;
       await Promise.allSettled([mcp.close(), tunnels.closeAll()]);
       await new Promise(resolve => wss.close(() => httpServer.close(() => resolve())));
     }

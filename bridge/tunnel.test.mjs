@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import http from 'node:http';
+import net from 'node:net';
 import { once } from 'node:events';
 import ssh2 from 'ssh2';
 const { Server, utils } = ssh2;
@@ -62,7 +63,7 @@ test('TOFU tunnel opens loopback forwarding, reports status and closes', async t
   const f = await fixture(t);
   const first = await f.manager.openTunnel({ ...base, host: '127.0.0.1', port: f.sshPort, remotePort: f.remotePort });
   assert.equal(first.status, 'confirmation-required');
-  assert.match(first.fingerprint, /^SHA256:/);
+  assert.match(first.fingerprint, /^SHA256:[A-Za-z0-9+/]{43}$/, 'use the same unpadded base64 format as ssh-keygen');
   assert.equal(f.ssh.authAttempts(), 0, 'TOFU probe must not send credentials');
   const opened = await f.manager.openTunnel({ ...base, host: '127.0.0.1', port: f.sshPort, remotePort: f.remotePort, confirmFingerprint: first.fingerprint });
   assert.ok(opened.port > 0);
@@ -70,6 +71,25 @@ test('TOFU tunnel opens loopback forwarding, reports status and closes', async t
   assert.equal(await get(opened.port), 'through-ssh');
   await f.manager.closeTunnel(opened.id);
   assert.equal(f.manager.tunnelStatus(opened.id).status, 'down');
+});
+
+test('forwarded listeners cap simultaneous local connections', async t => {
+  const f = await fixture(t);
+  const config = { ...base, host: '127.0.0.1', port: f.sshPort, remotePort: f.remotePort };
+  const first = await f.manager.openTunnel(config);
+  const opened = await f.manager.openTunnel({ ...config, confirmFingerprint: first.fingerprint });
+  const sockets = [];
+  for (let i = 0; i < 16; i++) {
+    const socket = net.connect(opened.port, '127.0.0.1');
+    socket.on('error', () => {});
+    await once(socket, 'connect');
+    sockets.push(socket);
+  }
+  t.after(() => sockets.forEach(socket => socket.destroy()));
+  const extra = net.connect(opened.port, '127.0.0.1');
+  extra.on('error', () => {});
+  await once(extra, 'close');
+  assert.equal(f.manager.tunnels.get(opened.id).forwarded, 16);
 });
 
 test('a changed host key hard-fails without silently accepting', async t => {

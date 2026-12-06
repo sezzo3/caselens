@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node server.js",
     "rotate": "node server.js --rotate",
-    "test": "node --test test.mjs tunnel.test.mjs"
+    "test": "node --test test.mjs tunnel.test.mjs audit.test.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

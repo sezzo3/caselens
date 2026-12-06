@@ -20,7 +20,7 @@ Only the exact configured `chrome-extension://<extension-id>` Origin is accepted
 
 ## MCP
 
-Only the local user-edited `mcp.json` defines servers. Each is spawned through the MCP SDK's stdio transport with a scrubbed environment and explicit working directory. Calls have timeouts/cancellation, bounded concurrency, and a 256 KiB result cap. Tool descriptions, arguments, diagnostics, and results are untrusted text: the bridge never executes or logs them as instructions. The WebSocket enforces a 1 MiB frame cap, JSON depth cap, authentication timeout, global/per-connection token buckets, exponential authentication-failure backoff, and RPC concurrency limits.
+Only the local user-edited `mcp.json` defines servers. Each is spawned through the MCP SDK's stdio transport with a scrubbed environment and explicit working directory. Calls have timeouts/cancellation, bounded concurrency, and a 256 KiB result cap enforced by the transport before JSON parsing and again on parsed results. Tool descriptions, arguments, diagnostics, and results are untrusted text: the bridge never executes or logs them as instructions. The WebSocket enforces a 256 KiB frame cap, 512 KiB queued-data cap, JSON depth cap, authentication timeout, 16-connection pre-auth limit, upgrade rate limit, separate auth/global/per-connection token buckets, serialized authentication-failure backoff, and RPC concurrency limits.
 
 ## SSH tunnels
 
@@ -30,7 +30,9 @@ Only the local user-edited `mcp.json` defines servers. Each is spawned through t
 - `keyfile`: reads `keyPath`; an optional `passphrase` is used in memory only.
 - `password`: uses the supplied password in memory only.
 
-The first connection returns `confirmation-required` with a SHA-256 fingerprint **before SSH authentication**. The panel must show that fingerprint and repeat `tunnel/open` with `confirmFingerprint`. Only then is it stored in owner-only `known_hosts.json`. A changed key is a hard error and is never silently accepted. Forwarding uses SSH `direct-tcpip`; listeners bind to an ephemeral loopback port. Tunnels close on socket disconnect or bridge shutdown. Passwords, passphrases, tokens, and authenticated payloads are never logged or persisted. The selected remote AI endpoint will receive any page content the user deliberately sends through its tunnel.
+The first connection returns `confirmation-required` with an OpenSSH-compatible `SHA256:<base64>` fingerprint **before SSH authentication**. The panel must show that fingerprint and repeat `tunnel/open` with `confirmFingerprint`. Only then is it stored in owner-only `known_hosts.json`. Concurrent opens for the same address are serialized against the stored pin. A changed key is a hard error and is never silently accepted. Forwarding uses SSH `direct-tcpip`; listeners bind to an ephemeral loopback port and allow at most 16 simultaneous forwarded connections. Tunnel opens are abortable and their IDs are reserved before I/O; tunnels close on socket disconnect, token rotation, or bridge shutdown. Passwords, passphrases, tokens, and authenticated payloads are never logged or persisted. The selected remote AI endpoint will receive any page content the user deliberately sends through its tunnel.
+
+**Accepted local-only risk:** the forwarded port has no second application-layer credential. As with `ssh -L`, another process running as a local user that can discover the ephemeral port can use it while the tunnel is up. This is accepted for the loopback-only threat model; loopback binding, short tunnel lifetime, and the 16-connection cap limit exposure. Do not expose the listener on a non-loopback interface or treat the pairing token as authorization for individual forwarded connections.
 
 ## Tests
 
