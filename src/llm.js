@@ -28,7 +28,7 @@ function mapError(error, settings) {
   if (settings.provider === 'ssh' && isNetworkError(error)) {
     return new Error('SSH tunnel not connected — is the bridge running?');
   }
-  if (settings.provider === 'local' && isNetworkError(error)) {
+  if (['local', 'custom'].includes(settings.provider) && isNetworkError(error)) {
     return new Error('Connection failed — is your local server running? Check Ollama or LM Studio.');
   }
   return error;
@@ -115,6 +115,10 @@ export async function analyse(text, meta, settings, { fetchImpl } = {}) {
   ];
   raw = await complete(repairMessages, model);
   parsed = parseModelOutput(raw, meta);
-  if (parsed.error) throw new Error(`Analysis JSON validation failed after one repair: ${parsed.error}`);
+  if (parsed.error) {
+    const error = new Error(`Analysis JSON validation failed after one repair: ${parsed.error}`);
+    error.rawOutput = raw;
+    throw error;
+  }
   return parsed.value;
 }

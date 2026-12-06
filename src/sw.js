@@ -100,9 +100,10 @@ async function analyseActiveTab(toolContext) {
   const settings = await chrome.storage.local.get(['provider', 'apiKey', 'model', 'baseUrl', 'ssh', 'tunnelPort']);
   if (toolContext !== undefined && (typeof toolContext !== 'string' || toolContext.length > 262144)) throw new Error('Invalid tool context');
   if (settings.provider === 'ssh' && (!tunnelPort || bridge.status !== 'connected')) throw new Error('SSH tunnel not connected — is the bridge running?');
-  const modelAnalysis = await analyse(extraction.text, { ...extraction, toolContext }, {
+  let modelAnalysis;
+  try { modelAnalysis = await analyse(extraction.text, { ...extraction, toolContext }, {
     ...settings, tunnelPort, provider: settings.provider || 'llmgate',
-  });
+  }); } catch (error) { error.extraction = extraction; throw error; }
   // Model assertions can never supply page_facts; only extractor metadata is used.
   return { extraction, analysis: { ...modelAnalysis, page_facts: buildPageFacts(extraction) } };
 }
@@ -123,7 +124,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.type === 'ANALYSE_ACTIVE_TAB') {
     analyseActiveTab(message.toolContext).then((result) => sendResponse({ ok: true, result }))
-      .catch((error) => sendResponse({ ok: false, error: error.message }));
+      .catch((error) => sendResponse({ ok: false, error: error.message, rawOutput: error.rawOutput, extraction: error.extraction }));
     return true;
   }
   if (message?.type === 'START_CAPTURE') {
@@ -140,7 +141,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       });
       const result = await captureSession.start();
       sendResponse({ ok: true, result });
-    })().catch((error) => sendResponse({ ok: false, error: error.message }));
+    })().catch((error) => sendResponse({ ok: false, error: error.message, rawOutput: error.rawOutput, extraction: error.extraction }));
     return true;
   }
   if (message?.type === 'STOP_CAPTURE') {

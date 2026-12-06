@@ -69,6 +69,10 @@ export function createChartView(container, options = {}) {
       chartHost.append(textElement(document, 'p', 'empty-state', 'No analysis available.'));
       return;
     }
+    if (active !== 'raw' && analysis.entities.length < 2) {
+      chartHost.append(textElement(document, 'p', 'empty-state', 'Not enough structured data on this page to chart.'));
+      return;
+    }
     const width = Math.max(280, chartHost.clientWidth || container.clientWidth || 400);
     if (active === 'entities') cleanup = renderGraph(chartHost, toEntityGraph(analysis), { width });
     if (active === 'timeline') cleanup = renderTimeline(chartHost, toTimeline(analysis), { width });
@@ -186,3 +190,17 @@ export function createChartView(container, options = {}) {
     },
   };
 }
+export function renderFailure(host, failure, openOptions) {
+  const doc = host.ownerDocument;
+  host.replaceChildren(textElement(doc, 'p', 'error-state', failure.error || 'Analysis failed.'));
+  if (/Set your LLM key in options/i.test(failure.error || '')) {
+    const button = textElement(doc, 'button', '', 'Open provider options');
+    button.type = 'button'; button.addEventListener('click', openOptions); host.append(button);
+  }
+  for (const [label, value] of [['Raw model output (untrusted)', failure.rawOutput], ['Scraped text', failure.extraction?.text]]) {
+    if (value === undefined) continue;
+    const details = doc.createElement('details');
+    details.append(textElement(doc, 'summary', '', label), textElement(doc, 'pre', '', value)); host.append(details);
+  }
+}
+

@@ -1,4 +1,4 @@
-import { createChartView } from './view.js';
+import { createChartView, renderFailure } from './view.js';
 import { createBridgeView } from './bridge-view.js';
 
 let bridgeView;
@@ -96,7 +96,7 @@ analyse.addEventListener('click', async () => {
   status.textContent = 'Analysing active tab…';
   try {
     const response = await chrome.runtime.sendMessage({ type: 'ANALYSE_ACTIVE_TAB', toolContext: bridgeView.takeContext() });
-    if (!response?.ok) throw new Error(response?.error || 'unknown error');
+    if (!response?.ok) { renderFailure(previewContent, response || {error:'Unknown error'}, () => chrome.runtime.openOptionsPage()); preview.hidden = false; status.textContent = 'Analysis could not complete.'; return; }
     response.result.analysis ? renderAnalysis(response.result) : renderExtraction(response.result);
   } catch (error) {
     status.textContent = `Analysis failed: ${error.message}`;
