@@ -1,5 +1,9 @@
 # Changelog
 
+## Documentation and portfolio
+
+- Added the [CaseLens product gallery](https://baktiaya.com/#selected-work) with four interface views and a cover illustration. Updated the README, manual Chrome checklist and Store draft guidance for v0.1.21. This is a documentation update, not a new extension version or Store release.
+
 ## v0.1.21 — development candidate
 
 - Run optional public-source research from the extension itself using English Wikipedia and U.S. Federal Register indexed passages. Keep the selected model for query planning and evidence comparison; no research companion, new search key, visible tabs or automatic case edits.

@@ -1,8 +1,25 @@
 # CaseLens
 
-CaseLens is a Manifest V3 Chrome extension for OSINT and case-tracking page analysis. It extracts readable page text, tables and repeated records on demand, sends bounded context to a provider you choose, validates the response, and displays entities, relationships, events and claims. Findings are model assertions, not verified facts: check the evidence against the original page.
+CaseLens is an OSINT Chrome extension that turns selected web pages into evidence-linked case reports. It captures readable text, tables and repeated records on demand, sends context in bounded batches to your chosen AI provider, and turns validated results into entity maps, timelines, claims and co-mentions. Model findings are leads, not verified facts: check the quoted evidence against the original source.
 
-This is the v0.1.21 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
+[![CaseLens illustration: a glass lens connecting source pages to evidence nodes](docs/media/caselens-cover.webp)](https://baktiaya.com/#selected-work)
+
+[Product gallery](https://baktiaya.com/#selected-work) · [Case study](https://baktiaya.com/work/caselens) · [Privacy policy](https://baktiaya.com/privacy) · [Terms of use](https://baktiaya.com/caselens-terms)
+
+**Development preview: v0.1.21.** To try it, load the extension unpacked in Chrome. Repository and portfolio updates are separate from Chrome Web Store review or distribution. See the [changelog](CHANGELOG.md) and [manual Chrome acceptance checklist](docs/DOGFOOD.md).
+
+## Preview CaseLens
+
+The portfolio gallery uses four example screenshots from the extension. Choose a view below to open its screenshot full-size:
+
+| View | What it shows |
+| --- | --- |
+| [Entities](https://baktiaya.com/assets/caselens-gallery/entities.png) | A relationship map of names, organisations and places found in the source material. |
+| [Claims](https://baktiaya.com/assets/caselens-gallery/claims.png) | A stance matrix organised by speaker and subject. |
+| [Correlations](https://baktiaya.com/assets/caselens-gallery/correlations.png) | Shared passages where entities are mentioned together, not proof of a connection. |
+| [AI research](https://baktiaya.com/assets/caselens-gallery/research.png) | The optional public-source research panel. It uses your configured model and searches two supported indexes, not the entire web. |
+
+The cover above is an illustration. To explore the interface without a key, use **Try demo** inside the extension; that separate built-in demo uses synthetic data.
 
 ## Install (load unpacked)
 
@@ -48,7 +65,7 @@ Read the privacy warnings in the actual [options page](src/options.html):
 ## Analyse a page and inspect results
 
 1. Open a readable article, Wikipedia page or discussion thread; click CaseLens to open the side panel.
-2. Click **Try demo** to view packaged synthetic data without a key or provider request. **Back to case** returns to your active case. Demo findings are not real analysis.
+2. Click **Try demo** to view packaged synthetic data without a key or provider request. **Back to my case** returns to your active case. Demo findings are not real analysis.
 3. Check the provider and model shown by **Analyse this page**. Clicking the button authorises the selected provider to receive the captured passages and relevant page information, in multiple requests when needed. There is no separate confirmation. If a hosted provider needs a key, the panel shows how to set one.
 4. Keep the side panel open while the model works. **Cancel analysis** stops waiting and prevents that run from saving, but it cannot recall a request the provider already received.
 5. Using a hosted provider may cost money. Long captures are sent in sequential batches, without sampling or skipping captured passages. Each batch can be billed by the provider. All successful batches save together as one page analysis. If any batch fails, the case is not changed. Extra calls may also be made to the same model for evidence repair or connection retries. A changed tab or provider configuration before dispatch prevents the pending request from being sent.
@@ -62,7 +79,7 @@ Read the privacy warnings in the actual [options page](src/options.html):
 
 ## Optional public-source research
 
-After a case has a saved analysis, open **Search public sources → Research with AI**. Choose an event or claim and review the proposed question; you do not have to write queries. Click **Start AI research**. If Chrome asks for access to the public indexes, allow it to continue. CaseLens searches English Wikipedia and the U.S. Federal Register in the background. Your existing configured AI model writes the queries and compares indexed text excerpts and abstracts. No visible tabs, extra search key, companion or Terminal setup are required. The separate SSH model option still needs its SSH connection. The search is not full-web coverage and does not open and read arbitrary pages. Results are leads, not verified facts. Your AI provider may charge; findings are not automatically saved.
+After a case has a saved analysis, open **Search public sources → Research with AI**. Choose an event or claim and review the proposed question; you do not have to write queries. Click **Start AI research**. If Chrome asks for access to the public indexes, allow it to continue. CaseLens searches English Wikipedia and the U.S. Federal Register in the background. Your existing configured AI model writes the queries and compares indexed text excerpts and abstracts. No visible tabs, extra search key, companion or Terminal setup are required. The separate SSH model option still needs its SSH connection. The search is not full-web coverage and does not open and read arbitrary pages. Results are leads, not verified facts. A **Date mentioned in excerpt** label refers to the quoted text; it does not establish when the event happened. Your AI provider may charge. Automated research never edits the case or export. To keep a finding, open its source, review it separately in CaseLens and choose **Save to case**.
 
 For manual lookups, choose a tool, check the query or public URL, then select **Start**. The chosen site opens in a browser tab; the extension does not search in the background, need a new account, or send your whole case to the search site. Open a result you want to investigate, return to CaseLens, and use the source review action. The configured model may charge for the follow-up analysis. Save or discard the reviewed findings explicitly. For an archive result, distinguish the capture timestamp from the event date.
 
@@ -119,7 +136,7 @@ To rotate a token, run `node bridge/server.js --rotate` in another terminal, the
 - `file:` access needs **Allow access to file URLs** on the extension card. Browser-internal pages and Chrome Web Store pages cannot be analysed.
 - Missing/wrong keys, local-server failures and malformed model responses surface errors. If a model times out, choose a faster model or use **Retry with smaller sample**, a new request that covers fewer source passages. No timeout automatically resends the page. JSON repair is bounded; a failed repair can expose raw output in a collapsed text-only section while retaining extraction for inspection.
 - SSH requires the running bridge and remote AI server. Model availability, provider billing and network connectivity remain external dependencies.
-- No Chrome Web Store distribution yet. Manual acceptance and remaining release checks must precede a release tag.
+- Manual Chrome acceptance and remaining release checks must precede a release tag. The website gallery is a preview, not a download or a Store submission.
 
 ## Automated verification
 
@@ -131,6 +148,6 @@ node --test bridge/*.test.mjs bridge/test.mjs
 npm run verify-bundle
 ```
 
-Bridge tests use local mock MCP/SSH/HTTP services, not real provider credentials. For the human-only Chrome session and pre-tag sign-off use [docs/DOGFOOD.md](docs/DOGFOOD.md). Documentation preparation does not claim that session has passed.
+Bridge tests use local mock MCP/SSH/HTTP services, not real provider credentials. For real-provider testing and pre-tag sign-off, use [the manual Chrome checklist](docs/DOGFOOD.md). Passing local tests does not establish live-provider or Chrome Web Store acceptance. Draft listing copy and reviewer instructions are in [store-listing/](store-listing/).
 
 **Privacy and terms:** [Live privacy policy](https://baktiaya.com/privacy) · [Live terms of use](https://baktiaya.com/caselens-terms). Source copies: [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md).

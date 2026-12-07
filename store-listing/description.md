@@ -1,7 +1,7 @@
 # CaseLens — Chrome Web Store listing draft
 
-## Short description
-OSINT case reports with exact source quotes, timelines, entity maps and claims. Bring your own AI model.
+## Short description (from the manifest)
+OSINT case reports with source quotes, timelines, entity maps and claims. Use your chosen AI model.
 
 ## Full description
 
@@ -24,3 +24,9 @@ Try the bundled demo without a provider key. No ads or analytics.
 Privacy policy: https://baktiaya.com/privacy
 Terms of use: https://baktiaya.com/caselens-terms
 Source and documentation: https://github.com/sezzo3/caselens
+
+## Listing assets and public preview
+
+- Use the [current 1280 × 800 screenshot](screenshots/screenshot-1-panel-demo.png) and [128 × 128 icon](screenshots/icon-128.png) for the Store listing. The bundled demo shown in the screenshot uses synthetic data.
+- The [website gallery](https://baktiaya.com/#selected-work) has a separate illustrated cover and four feature screenshots. Those gallery files are not replacement Store assets.
+- See the [reviewer instructions](reviewer-instructions.md), [privacy fields](dashboard-field-copy.md) and [permissions rationale](permissions-justification.md) for the dashboard draft.

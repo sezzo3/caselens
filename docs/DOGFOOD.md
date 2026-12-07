@@ -1,6 +1,6 @@
-# CaseLens v0.1.20 manual Chrome dogfood
+# CaseLens v0.1.21 manual Chrome checklist
 
-**Owner: project maintainer. Status: NOT RUN.** Atlas prepared these instructions only; no browser session or tag is authorized by this document. Use public, non-sensitive pages. Do not put keys/tokens in screenshots or bug logs. A failed step is a finding, not permission to change source code during this docs task.
+**Manual acceptance: record the result for the exact build tested.** Use public, non-sensitive pages. Do not put API keys, pairing tokens or private case details in screenshots or bug logs. The [public gallery](https://baktiaya.com/#selected-work) illustrates the UI; it is not an acceptance test or a release.
 
 ## 1. Load unpacked and record the baseline
 
@@ -63,7 +63,7 @@
 
 ## 8. Findings and tag gate
 
-No checkboxes are pre-completed. Fill a finding for every failed/blocked step and attach redacted evidence if useful. P1 candidates include broken core analysis/persistence/export flows, lost or uncleared stored evidence, unexpected provider sends, secret exposure, consent bypass and wrong-case results. Atlas must triage severity; do not downgrade a blocker solely because component tests pass.
+No checkboxes are pre-completed. Fill a finding for every failed/blocked step and attach redacted evidence if useful. P1 candidates include broken core analysis/persistence/export flows, lost or uncleared stored evidence, unexpected provider sends, secret exposure, consent bypass and wrong-case results. The project maintainer must triage severity; do not downgrade a blocker solely because component tests pass.
 
 | ID | Step/URL | Expected | Actual/repro steps | Severity (proposed) | Evidence | Owner/status |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -71,9 +71,9 @@ No checkboxes are pre-completed. Fill a finding for every failed/blocked step an
 
 Run log: date/time ___; Chrome/OS ___; commit ___; extension ID ___; provider/model (no key) ___; overall PASS/FAIL/BLOCKED ___; Sezgin sign-off ___ .
 
-- [ ] Send findings to Atlas, resolve all confirmed P1s and repeat affected checks.
+- [ ] Record findings for the project maintainer, resolve all confirmed P1s and repeat affected checks.
 - [ ] Confirm automated suites still pass and the standing pre-tag full-diff audit requirement (Claude deep + a second coding agent, merged findings/fixes/counts) is satisfied or explicitly escalated.
-- [ ] Only after Sezgin's dogfood sign-off with no outstanding P1s may a separate authorized step create `v0.1.20`. **Do not tag as part of this documentation task.**
+- [ ] Only after maintainers sign off with no outstanding P1s may the `v0.1.21` tag be created in a separate, explicitly approved release step. Store submission is a separate decision.
 
 
 ## Isolated native Chrome smoke test
