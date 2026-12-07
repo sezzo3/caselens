@@ -153,11 +153,11 @@ button:disabled { color: #93a1b0; cursor: not-allowed; opacity: .7; }
 .timeline-event circle,
 .matrix-cell,
 /* Keep words intact: rotate the text, not the whole table cell. */
-.heatmap-scroll { max-height: min(66vh, 620px); }
-.heatmap-grid { width: max-content; min-width: 0; border-collapse: separate; border-spacing: 0; }
-.heatmap-grid :is(th, td) { border-width: 0 1px 1px 0; }
-.heatmap-grid thead th { position: sticky; top: 0; z-index: 2; background: #1b2a3d; }
-.heatmap-grid .heatmap-corner, .heatmap-grid .heatmap-row-label {
+.heatmap-scroll, .stance-scroll { max-height: min(66vh, 620px); }
+:is(.heatmap-grid,.claim-matrix) { width: max-content; min-width: 0; border-collapse: separate; border-spacing: 0; }
+:is(.heatmap-grid,.claim-matrix) :is(th, td) { border-width: 0 1px 1px 0; }
+:is(.heatmap-grid,.claim-matrix) thead th { position: sticky; top: 0; z-index: 2; background: #1b2a3d; }
+:is(.heatmap-grid,.claim-matrix) :is(.heatmap-corner,.heatmap-row-label,.stance-corner,.stance-row-label) {
   position: sticky;
   left: 0;
   min-width: clamp(112px, 36vw, 184px);
@@ -166,9 +166,14 @@ button:disabled { color: #93a1b0; cursor: not-allowed; opacity: .7; }
   background: #1b2a3d;
   z-index: 1;
 }
-.heatmap-grid .heatmap-corner { z-index: 3; vertical-align: bottom; color: var(--mint); }
+:is(.heatmap-grid,.claim-matrix) :is(.heatmap-corner,.stance-corner) { z-index: 3; vertical-align: bottom; color: var(--mint); }
 .heatmap-grid .heatmap-column { min-width: 39px; width: 39px; padding: 6px 4px; vertical-align: bottom; }
-.heatmap-column-label {
+.claim-matrix .stance-column, .claim-matrix td { min-width: 65px; width: 65px; padding: 6px 5px; }
+.claim-matrix .stance-column { vertical-align: bottom; }
+.claim-matrix td { text-align:center; font-size:10px; }
+.stance-word { display:block; white-space:nowrap; }
+.claim-matrix td:not([tabindex]) { cursor:default; }
+.matrix-column-label {
   display: block;
   margin: 0 auto;
   writing-mode: vertical-rl;
@@ -343,7 +348,8 @@ button:disabled { color: #93a1b0; cursor: not-allowed; opacity: .7; }
   padding-left: 8px;
   color: #c6d2de;
 }
-.claim-overview summary { cursor: pointer; margin-bottom: 8px; }
+.claim-overview { margin-bottom: 12px; }
+.claim-overview summary { cursor: pointer; padding: 7px 10px; margin-bottom: 2px; }
 .timeline-chart { overflow: hidden; }
 .reset-timeline { margin-top: 4px; }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.11 — development build
+
+- Stance Matrix opens at the top of Claims, with smaller sideways headings, pinned speaker labels and intact stance text.
+
 ## v0.1.10 — development build
 
 - Timeline now opens with the chart and reset control above the chronological evidence list.

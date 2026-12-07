@@ -22,7 +22,7 @@ export function render(container, data, options = {}) {
     column.setAttribute('scope', 'col');
     column.className = 'heatmap-column';
     column.title = entity.name;
-    column.append(textElement(document, 'span', 'heatmap-column-label', entity.name));
+    column.append(textElement(document, 'span', 'heatmap-column-label matrix-column-label', entity.name));
     header.append(column);
   }
   head.append(header);

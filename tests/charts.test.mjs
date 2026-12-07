@@ -193,7 +193,11 @@ test('claims show statements and evidence without hovering over the stance matri
   const {container} = host();
   const cleanup = renderMatrix(container, toClaimMatrix(analysis));
   assert.match(container.querySelector('.finding-list').textContent, /Alice says Bob.*paid Acme.*Bob financed Acme/);
-  assert.equal(container.querySelector('.claim-overview').hasAttribute('open'), false);
+  assert.equal(container.querySelector('.claim-overview').hasAttribute('open'), true);
+  assert.ok([...container.children].indexOf(container.querySelector('.claim-overview'))< [...container.children].indexOf(container.querySelector('.finding-list')));
+  const stanceColumn=container.querySelector('.stance-column');
+  assert.equal(stanceColumn.querySelector('.matrix-column-label').textContent,stanceColumn.getAttribute('title'));
+  assert.ok(container.querySelector('.stance-word'));
   assert.equal(container.querySelectorAll('.finding-list script').length, 0);
   cleanup();
 });

@@ -41,7 +41,7 @@ const server=createServer((req,res)=>{
     name:i===0?'Regional Investigation and Oversight Committee for Public Records':`Synthetic Evidence Office ${i}`}));
    const events=Array.from({length:3},(_,i)=>({id:'v'+i,date:`2026-01-${20+i}`,date_precision:'day',confidence:0.9,entities:['e1'],
     description:`The committee released a detailed set of documents for the public review. The summary includes the full sequence of events, supporting context and a complete description that must not be shortened or hidden behind a tooltip. Entry ${i+1}.`,evidence:[{ref}]}));
-   setTimeout(()=>res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({entities:[entity,...extra],claims:[],relations:[],events})}}]})),delayMs);
+   setTimeout(()=>res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({entities:[entity,...extra],claims:[{id:'claim-1',statement:'The records were reviewed.',made_by:'e1',about:'e2',stance:'contradict',confidence:.9,evidence:[{ref}]}],relations:[],events})}}]})),delayMs);
   });return;
  }
  res.setHeader('content-type','text/html');res.end(req.url==='/next'?'<html><body><main><h1>Follow-up chronology</h1><p>The official records were issued separately. This is the second synthetic page.</p></main></body></html>':html.replace('</main>','<a rel="next" href="/next">Next page</a></main>'));
@@ -143,7 +143,7 @@ try{
   assert.match(await evaluate('document.querySelector(".entity-node circle").style.fill'),/^url\(/);
 
   const ui = await evaluate('({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,counts:[...document.querySelectorAll(".evidence-metrics dd")].map(n=>n.textContent),captureClosed:!document.querySelector(".advanced-tools").open})');
-  assert.deepEqual(ui.counts,['14','3',useBatches?'1':'0']);
+  assert.deepEqual(ui.counts,['14','3',useBatches?'2':'1']);
   assert.equal(ui.captureClosed,true);
   assert.ok(ui.scroll<=ui.width+1,`CaseLens panel has horizontal page overflow: ${JSON.stringify(ui)}`);
   if (process.env.CASELENS_PANEL_SCREENSHOT) {
@@ -164,6 +164,13 @@ try{
   }
 
   await evaluate('document.querySelector("[data-tab=claims]").click()');
+  const stance=await evaluate(`(() => {
+    const matrix=document.querySelector('.claim-overview'),label=matrix.querySelector('.matrix-column-label');
+    const word=matrix.querySelector('.stance-word');
+    return {open:matrix.open,first:matrix.getBoundingClientRect().top < document.querySelector('.finding-list').getBoundingClientRect().top,writing:getComputedStyle(label).writingMode,size:getComputedStyle(label).fontSize,word:getComputedStyle(word).whiteSpace};
+  })()`);
+  assert.deepEqual(stance,{open:true,first:true,writing:'vertical-rl',size:'10px',word:'nowrap'});
+
   await evaluate('document.querySelector("[data-tab=correlations]").click()');
   const heat = await evaluate(`(() => {
    const scroll=document.querySelector('.heatmap-scroll'), title=document.querySelectorAll('.heatmap-column-label')[1];
