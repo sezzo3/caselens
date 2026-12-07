@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.8 — development build
+
+- Rotated Correlations column names without breaking words, pinned row labels while scrolling and kept full names in hover text and accessible cell labels.
+
 ## v0.1.7 — development build
 
 - Analyse starts on a single click, with the provider host, model and sharing disclosure shown beforehand. Separate MCP and SSH confirmations are unchanged.

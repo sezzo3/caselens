@@ -65,6 +65,26 @@ test('heatmap renders co-mention grid and shared-block evidence', (t) => {
   assert.match(container.querySelector('.chart-tooltip').textContent, /Alice met Bob in January/);
 });
 
+test('heatmap keeps exact full names in rotated headers, row labels and accessible cells', (t) => {
+  const { container, window } = host();
+  const name = 'Regional Investigation and Oversight Committee';
+  t.after(renderHeatmap(container,{
+    entities:[{id:'long',name},{id:'b',name:'Public Records Unit'}],
+    cells:[{source:'long',target:'b',count:2,evidence:[]}],
+  }));
+  const column = container.querySelector('th.heatmap-column');
+  assert.equal(column.querySelector('.heatmap-column-label').textContent,name);
+  assert.equal(column.getAttribute('title'),name);
+  assert.equal(column.getAttribute('scope'),'col');
+  assert.equal(container.querySelector('th.heatmap-row-label[scope="row"]').textContent,name);
+  const match = container.querySelector('[data-pair="b:long"]');
+  assert.equal(match.textContent,'2');
+  assert.match(match.getAttribute('aria-label'),/Regional Investigation and Oversight Committee/);
+  assert.equal(container.querySelector('[data-pair="b:b"]').hasAttribute('tabindex'),false);
+  hover(window,match);
+  assert.match(container.querySelector('.chart-tooltip').textContent,/2 shared passages/);
+});
+
 test('tab view keeps demo labelling and renders raw JSON as literal text', (t) => {
   const { container } = host();
   const view = createChartView(container);

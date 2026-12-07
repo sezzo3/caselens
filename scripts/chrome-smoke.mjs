@@ -28,9 +28,11 @@ const server=createServer((req,res)=>{
    const passages=JSON.parse(data.at(-1).messages[1].content.split('\n').find(line=>line.startsWith('[{"ref"')));
    const ref=passages.find(x=>x.text.includes('Alice met Bob 0')).ref;
    const entity={id:'e1',name:'Alice',type:'person',aliases:[],confidence:0.9,mentions:1,evidence_spans:[{ref}]};
+   const extra = Array.from({length:13},(_,i)=>({...entity,id:'e'+(i+2),type:'org',
+    name:i===0?'Regional Investigation and Oversight Committee for Public Records':`Synthetic Evidence Office ${i}`}));
    const events=Array.from({length:3},(_,i)=>({id:'v'+i,date:`2026-01-${20+i}`,date_precision:'day',confidence:0.9,entities:['e1'],
     description:`The committee released a detailed set of documents for the public review. The summary includes the full sequence of events, supporting context and a complete description that must not be shortened or hidden behind a tooltip. Entry ${i+1}.`,evidence:[{ref}]}));
-   setTimeout(()=>res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({entities:[entity],claims:[],relations:[],events})}}]})),delayMs);
+   setTimeout(()=>res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({entities:[entity,...extra],claims:[],relations:[],events})}}]})),delayMs);
   });return;
  }
  res.setHeader('content-type','text/html');res.end(req.url==='/next'?'<html><body><main><h1>Follow-up chronology</h1><p>The official records were issued separately. This is the second synthetic page.</p></main></body></html>':html.replace('</main>','<a rel="next" href="/next">Next page</a></main>'));
@@ -121,7 +123,7 @@ try{
   console.log(`Native panel saved a one-request analysis with the loopback provider after ${Math.round((Date.now()-responseStart)/1000)}s`);
   assert.equal(await evaluate('Boolean(document.querySelector("svg.entity-graph"))'),true);
   const ui = await evaluate('({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,counts:[...document.querySelectorAll(".evidence-metrics dd")].map(n=>n.textContent),captureClosed:!document.querySelector(".advanced-tools").open})');
-  assert.deepEqual(ui.counts,['1','3','0']);
+  assert.deepEqual(ui.counts,['14','3','0']);
   assert.equal(ui.captureClosed,true);
   assert.ok(ui.scroll<=ui.width+1,`CaseLens panel has horizontal page overflow: ${JSON.stringify(ui)}`);
   if (process.env.CASELENS_PANEL_SCREENSHOT) {
@@ -135,6 +137,23 @@ try{
   assert.equal(await evaluate('Boolean(document.querySelector("svg.timeline-chart"))'),true);
   await evaluate('document.querySelector("[data-tab=claims]").click()');
   await evaluate('document.querySelector("[data-tab=correlations]").click()');
+  const heat = await evaluate(`(() => {
+   const scroll=document.querySelector('.heatmap-scroll'), title=document.querySelectorAll('.heatmap-column-label')[1];
+   const before=document.querySelector('.heatmap-row-label').getBoundingClientRect().left;
+   scroll.scrollLeft=124;
+   const after=document.querySelector('.heatmap-row-label').getBoundingClientRect().left;
+   return {width:scroll.clientWidth, scrollWidth:scroll.scrollWidth, rotated:getComputedStyle(title).writingMode, intact:title.textContent, rowMove:Math.abs(before-after), nowrap:getComputedStyle(title).whiteSpace};
+  })()`);
+  assert.equal(heat.rotated,'vertical-rl');
+  assert.equal(heat.nowrap,'nowrap');
+  assert.match(heat.intact,/Regional Investigation and Oversight Committee/);
+  assert.ok(heat.scrollWidth>heat.width && heat.rowMove<2,JSON.stringify(heat));
+  if(process.env.CASELENS_HEATMAP_SCREENSHOT) {
+   await evaluate(`(() => {const grid=document.querySelector('.heatmap-scroll');grid.scrollLeft=0;grid.scrollIntoView({block:'start'});})()`);
+   const screenshot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},session);
+   await writeFile(process.env.CASELENS_HEATMAP_SCREENSHOT,Buffer.from(screenshot.data,'base64'));
+  }
+
   await evaluate('document.querySelector("[data-tab=entities]").click()');
 
   await call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:root+'/downloads'});
