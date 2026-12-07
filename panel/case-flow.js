@@ -1,4 +1,4 @@
-import { createCase, addAnalysis, getCase, listCases, clearCase } from '../src/store.js';
+import { createCase, addAnalysisParts, getCase, listCases, clearCase } from '../src/store.js';
 import { validateAnalysis } from '../src/schema.js';
 
 // The rendered snapshot is the export snapshot. Only evidence quotes, never raw
@@ -27,18 +27,22 @@ export function createCaseFlow({ storage = globalThis.chrome.storage.local, rend
       const saved = (await storage.get('caselens.activeCaseId'))['caselens.activeCaseId'];
       return load(cases.find(c => c.id === saved)?.id || cases[0]?.id || (await createCase('Untitled case', storage)).id);
     },
-    async accept({ analysis, extraction }) {
-      const { entities, relations, events, claims } = analysis;
-      const value = structuredClone({entities, relations, events, claims});
-      if (!validateAnalysis(value, extraction)) throw new Error('Invalid analysis; case was not changed');
+    async accept({ analysis, analysisParts, extraction }) {
+      const values = (analysisParts || [analysis]).map(({entities,relations,events,claims})=>
+        structuredClone({entities,relations,events,claims}));
+      for (const value of values) {
+        if (!validateAnalysis(value, extraction)) throw new Error('Invalid analysis; case was not changed');
+      }
       const prefix = globalThis.crypto.randomUUID();
       const blocks = new Map();
+      const seenQuotes = new Map();
       const originals = new Map((extraction.blocks || []).map(block => [block.id, block]));
-      for (const item of [...value.entities, ...value.relations, ...value.events, ...value.claims]) {
+      for (const value of values) for (const item of [...value.entities, ...value.relations, ...value.events, ...value.claims]) {
         for (const anchor of item.evidence_spans || item.evidence || []) {
           const original = originals.get(anchor.block_id);
           anchor.block_id = `${prefix}:${anchor.block_id}`;
           if (!blocks.has(anchor.block_id)) {
+            seenQuotes.set(anchor.block_id,new Set());
             blocks.set(anchor.block_id, {
               id:anchor.block_id, text:'', sourceUrl:original?.sourceUrl || extraction.url,
               ...(Number.isInteger(original?.pageNumber) ? {pageNumber:original.pageNumber} : {}),
@@ -46,10 +50,14 @@ export function createCaseFlow({ storage = globalThis.chrome.storage.local, rend
             });
           }
           const block = blocks.get(anchor.block_id);
-          block.text += `${anchor.quote}\n`;
+          const quotes = seenQuotes.get(anchor.block_id);
+          if (!quotes.has(anchor.quote)) {
+            quotes.add(anchor.quote);
+            block.text += `${anchor.quote}\n`;
+          }
         }
       }
-      await addAnalysis(activeId, value, { url: extraction.url, title: extraction.title, blocks: [...blocks.values()] }, storage);
+      await addAnalysisParts(activeId, values, { url: extraction.url, title: extraction.title, blocks: [...blocks.values()] }, storage);
       return load(activeId);
     },
   };

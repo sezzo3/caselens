@@ -2,7 +2,7 @@
 
 CaseLens is a Manifest V3 Chrome extension for OSINT and case-tracking page analysis. It extracts readable page text, tables and repeated records on demand, sends bounded context to a provider you choose, validates the response, and displays entities, relationships, events and claims. Findings are model assertions, not verified facts: check the evidence against the original page.
 
-This is the v0.1.8 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
+This is the v0.1.9 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
 
 ## Install (load unpacked)
 
@@ -49,9 +49,9 @@ Read the privacy warnings in the actual [options page](src/options.html):
 
 1. Open a readable article, Wikipedia page or discussion thread; click CaseLens to open the side panel.
 2. Click **Try demo** to view packaged synthetic data without a key or provider request. **Back to case** returns to your active case. Demo findings are not real analysis.
-3. Check the provider and model shown by **Analyse this page**. Clicking the button authorises the selected provider to receive a bounded excerpt and relevant page information. There is no separate confirmation. If a hosted provider needs a key, the panel shows how to set one.
+3. Check the provider and model shown by **Analyse this page**. Clicking the button authorises the selected provider to receive the captured passages and relevant page information, in multiple requests when needed. There is no separate confirmation. If a hosted provider needs a key, the panel shows how to set one.
 4. Keep the side panel open while the model works. **Cancel analysis** stops waiting and prevents that run from saving, but it cannot recall a request the provider already received.
-5. Using a hosted provider may cost money. Additional calls may be made to the same provider and model for repair or connection retries. A changed tab or provider configuration before dispatch prevents the pending request from being sent.
+5. Using a hosted provider may cost money. Long captures are sent in sequential batches, without sampling or skipping captured passages. Each batch can be billed by the provider. All successful batches save together as one page analysis. If any batch fails, the case is not changed. Extra calls may also be made to the same model for evidence repair or connection retries. A changed tab or provider configuration before dispatch prevents the pending request from being sent.
 6. On success inspect the extraction status (strategy, confidence, size, warnings and truncation), expandable preview and chart tabs:
    - **Entities:** D3 relationship graph; node size reflects mentions.
    - **Timeline:** dated events, unknown dates last.

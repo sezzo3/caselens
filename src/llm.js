@@ -95,20 +95,31 @@ function timeoutError(cause) {
 }
 
 /** Analyse captured text with deliberate user settings; no tools are exposed. */
-export async function analyse(text, meta, settings, { fetchImpl, onPartial, onCoverage, focused = false, signal } = {}) {
+export async function analyse(text, meta, settings, { fetchImpl, onPartial, onCoverage, focused = false, signal, batch } = {}) {
   const provider = resolveProvider(settings.provider, settings);
   if (HOSTED.has(settings.provider) && !settings.apiKey) {
     throw new Error('Set your LLM key in options');
   }
   const model = settings.model || provider.defaultModel;
   if (!model) throw new Error('A model is required');
-  const passages = sourcePassages(meta?.blocks, focused ? 6000 : 18000);
+  const passages = batch?.passages || sourcePassages(meta?.blocks, focused ? 6000 : 18000);
   onCoverage?.({selected: passages.selected, total: passages.total});
-  const evidence = {extraction: { ...meta, blocks: meta?.blocks || [] }};
+  let evidenceBlocks = meta?.blocks || [];
+  if (batch?.count > 1) {
+    const quoted = new Map();
+    for (const anchor of passages.refs.values()) {
+      const list = quoted.get(anchor.block_id) || [];
+      list.push(anchor.quote);
+      quoted.set(anchor.block_id,list);
+    }
+    evidenceBlocks = Array.from(quoted,([id,quotes])=>({id,text:quotes.join('\n')}));
+  }
+  const evidence = {extraction: { ...meta, blocks: evidenceBlocks }};
   const metadata = promptMetadata(meta);
   const prompt = buildAnalysisPrompt(passages.text,
     focused ? { url:metadata.url, title:metadata.title, sourceType:metadata.sourceType } : metadata,
     {selected:passages.selected, total:passages.total, truncated:meta?.truncated});
+  if (batch?.count > 1) prompt.system += `\nThis is batch ${batch.index} of ${batch.count} from one page. Extract useful findings supported by this batch only; evidence from other batches is not visible.`;
   if (focused) prompt.system += '\nFocused retry: prioritise the most material findings from the supplied sample. Return at most 24 findings across all four arrays; do not add filler.';
   const initialMessages = [
     { role: 'system', content: prompt.system },

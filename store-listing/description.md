@@ -9,7 +9,7 @@ CaseLens helps you turn the readable parts of the active page into a case report
 
 **How it works**
 1. Click the CaseLens icon to open the side panel on any article, discussion thread, Wikipedia page or text-layer PDF.
-2. Click "Analyse this page." CaseLens extracts the readable text locally, then sends a bounded excerpt to the AI provider you configure, shown next to the Analyse button.
+2. Click "Analyse this page." CaseLens extracts the readable text locally, then sends captured passages in bounded batches when needed to the AI provider you configure, shown next to the Analyse button.
 3. The AI's response is validated against a strict schema and rendered as:
    - **Entity graph** — people, organisations, places and how they connect
    - **Timeline** — dated events extracted from the page
@@ -24,7 +24,7 @@ CaseLens never bundles a hidden backend. Pick from LLMGate, OpenRouter, OpenAI, 
 Analyses accumulate into named "cases": entities and claims merge across multiple pages you've visited, so you can build up an evidence picture over a real investigation, not just one page at a time. Export all case charts and evidence in one clickable offline HTML report, or download the case separately as JSON.
 
 **Built for scepticism, not automation**
-- The panel shows the provider destination and model before you click Analyse. The click sends a bounded excerpt, without another prompt. No analysis starts automatically.
+- The panel shows the provider destination and model before you click Analyse. The click sends captured passages in bounded batches when needed, without another prompt. No analysis starts automatically.
 - Model output is evidence to check, not verified fact — every chart element shows its source quote.
 - An optional local companion app lets you connect MCP tools or a remote AI over SSH, but every single tool call still needs a fresh, one-time confirmation — there is no "always allow."
 - No tracking or analytics. Extension code is bundled; the model response is treated as data, not executable code.

@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.9 — development build
+
+- Added depth and less label clutter to Entities, plus shaded Timeline markers, collision-avoiding lanes, and compact clusters for dense dates.
+- Smaller Correlations headings wrap unusually long names within the rotated header instead of clipping them.
+- Normal analysis sends every captured passage in bounded batches, instead of sampling long pages. Batch progress is visible and complete results are saved as one analysis; a failed batch does not write a partial case.
+
 ## v0.1.8 — development build
 
 - Rotated Correlations column names without breaking words, pinned row labels while scrolling and kept full names in hover text and accessible cell labels.

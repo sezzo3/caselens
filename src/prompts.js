@@ -44,8 +44,7 @@ export function withStructuredEvidence(extraction) {
 // Keep exact text and original block IDs client-side. Only short references
 // and the text they select go to the model. JSON framing distinguishes labels
 // from any label-like text in the captured page.
-export function sourcePassages(blocks, budget = 18000) {
-  const refs = new Map();
+function collectPassages(blocks) {
   const entries = [];
   for (const block of blocks || []) {
     if (typeof block?.id !== 'string' || typeof block.text !== 'string') continue;
@@ -64,11 +63,53 @@ export function sourcePassages(blocks, budget = 18000) {
       }
     }
   }
-  // Budget the encoded payload, not just the quote text. When over
-  // budget, sample across the source instead of silently dropping its tail.
   entries.forEach((entry,i)=>{entry.ref=`s${i+1}`;});
-  const encode = ({ref, quote, row, column}) => JSON.stringify({ref, text: quote, row, column});
-  const cost = entry => encode(entry).length + 1;
+  return entries;
+}
+
+const encodePassage = ({ref, quote, row, column}) => JSON.stringify({ref, text:quote, row, column});
+const passageCost = (entry) => encodePassage(entry).length + 1;
+
+function formatPassages(entries, total) {
+  const refs = new Map(entries.map(({ref,block_id,quote})=>[ref,{block_id,quote}]));
+  return {refs,text:`[${entries.map(encodePassage).join(',')}]`,selected:entries.length,total};
+}
+
+/** Normal mode visits every captured passage in bounded, contiguous requests. */
+export function sourceBatches(blocks, budget = 18000) {
+  const entries = collectPassages(blocks);
+  const groups = [];
+  const rows = new Map();
+  for (const entry of entries) {
+    if (!entry.row) groups.push([entry]);
+    else {
+      if (!rows.has(entry.row)) { const row=[]; rows.set(entry.row,row); groups.push(row); }
+      rows.get(entry.row).push(entry);
+    }
+  }
+  const batches = [];
+  let pending = [], used = 2;
+  function flush() {
+    if (pending.length) batches.push(formatPassages(pending,entries.length));
+    pending = []; used = 2;
+  }
+  function append(group, size) {
+    if (used + size > budget) flush();
+    pending.push(...group); used += size;
+  }
+  for (const group of groups) {
+    const size = group.reduce((sum,e)=>sum+passageCost(e),0);
+    if (size+2 <= budget) append(group,size);
+    else for (const entry of group) append([entry],passageCost(entry));
+  }
+  flush();
+  return batches.length ? batches : [formatPassages([],0)];
+}
+
+/** Explicit smaller-sample retry only. */
+export function sourcePassages(blocks, budget = 18000) {
+  const entries = collectPassages(blocks);
+  const cost = passageCost;
   const groups = [];
   const groupedRows = new Map();
   for (const entry of entries) {
@@ -125,11 +166,7 @@ export function sourcePassages(blocks, budget = 18000) {
     }
   }
   const selected=entries.filter(entry=>selectedEntries.has(entry));
-  const payload = selected.map(entry => {
-    refs.set(entry.ref, {block_id: entry.block_id, quote: entry.quote});
-    return encode(entry);
-  });
-  return { refs, text: `[${payload.join(',')}]`, selected: selected.length, total: entries.length };
+  return formatPassages(selected,entries.length);
 }
 
 function boundaryNonce() {

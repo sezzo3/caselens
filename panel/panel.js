@@ -70,17 +70,20 @@ function summary(result) {
 
 async function renderAnalysis(result) {
   document.querySelector('#clear-case').disabled = true;
-  try { await caseFlow.accept(result); }
+  let stored;
+  try { stored = await caseFlow.accept(result); }
   finally { document.querySelector('#clear-case').disabled = false; }
   const state = result.discardedFindings > 0
     ? `Partial analysis (${result.discardedFindings} findings omitted because they failed validation)`
     : result.focused ? 'Focused analysis complete (smaller source sample)' : 'Analysis complete';
   const coverage = result.coverage && result.coverage.selected < result.coverage.total
-    ? ` Reviewed ${result.coverage.selected} of ${result.coverage.total} captured passages (input limit).` : '';
-  status.textContent = `${state}. Findings saved to this case.${coverage}`;
+    ? ` Reviewed ${result.coverage.selected} of ${result.coverage.total} captured passages (smaller-sample retry).`
+    : result.coverage?.total ? ` Sent all ${result.coverage.total} captured passages.` : '';
+  const captureWarning = result.extraction.truncated ? ' The source capture itself stopped at its limit.' : '';
+  status.textContent = `${state}. Findings saved to this case.${coverage}${captureWarning}`;
   extractionSummary.textContent = summary(result.extraction);
   extractionSummary.hidden = false;
-  previewContent.textContent = formatPublicJson(result.analysis);
+  previewContent.textContent = formatPublicJson(result.analysis || {entities:stored.entities,relations:stored.relations,events:stored.events,claims:stored.claims});
   preview.hidden = false;
 
 }
@@ -170,7 +173,9 @@ async function runAnalysis(retryFor) {
     tick();
     elapsed.hidden = false;
     clock = setInterval(tick, 1000);
-    const result = await runApprovedAnalysis(job,{signal:controller.signal});
+    const result = await runApprovedAnalysis(job,{signal:controller.signal,onProgress:({current,total})=>{
+      if (total>1) status.textContent = `Analysing batch ${current} of ${total} with ${job.settings.model || 'the selected model'}…`;
+    }});
     if (generation !== analysisGeneration) return;
     controller.signal.throwIfAborted();
     cancelAnalysis.hidden = true;

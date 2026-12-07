@@ -170,16 +170,17 @@ button:disabled { color: #93a1b0; cursor: not-allowed; opacity: .7; }
 .heatmap-grid .heatmap-column { min-width: 39px; width: 39px; padding: 6px 4px; vertical-align: bottom; }
 .heatmap-column-label {
   display: block;
-  margin-inline: auto;
+  margin: 0 auto;
   writing-mode: vertical-rl;
   text-orientation: mixed;
   transform: rotate(180deg);
   inline-size: max-content;
-  max-inline-size: 148px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  line-height: 1.15;
+  max-inline-size: 155px;
+  font-size: 10px;
+  font-weight: 650;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.12;
 }
 .heatmap-grid .heatmap-row-label { text-align: left; font-weight: 650; }
 .heatmap-grid .heat-cell { font-variant-numeric: tabular-nums; }

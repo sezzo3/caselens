@@ -145,12 +145,23 @@ export function descriptionSimilarity(left, right) {
 }
 
 export async function addAnalysis(caseId, analysis, pageProvenance = {}, storage = defaultStorage()) {
-  return updateCases(storage, () => appendAnalysis(caseId, analysis, pageProvenance, storage));
+  return addAnalysisParts(caseId,[analysis],pageProvenance,storage);
 }
 
-async function appendAnalysis(caseId, analysis, pageProvenance, storage) {
-  const value = await getCase(caseId, storage);
-  if(value.analyses.length>=MAX_ANALYSES)throw storageLimit();
+export async function addAnalysisParts(caseId, parts, pageProvenance = {}, storage = defaultStorage()) {
+  return updateCases(storage, async () => {
+    const value = structuredClone(await getCase(caseId,storage));
+    if(value.analyses.length>=MAX_ANALYSES)throw storageLimit();
+    const analysisId=globalThis.crypto.randomUUID();
+    for (const part of parts) mergeAnalysisPart(value,part,analysisId);
+    if (['relations','events','claims'].some(key=>value[key].length > MAX_FINDINGS)) throw storageLimit();
+    value.analyses.push({id:analysisId,addedAt:new Date().toISOString(),pageProvenance:structuredClone(pageProvenance)});
+    value.updatedAt=new Date().toISOString();
+    return writeCase(storage,value);
+  });
+}
+
+function mergeAnalysisPart(value, analysis, analysisId) {
   const analysesByProvenance = new Map(value.analyses.filter(entry=>entry?.pageProvenance)
     .map(entry=>[JSON.stringify(entry.pageProvenance),entry]));
   for(const claim of value.claims){
@@ -161,7 +172,6 @@ async function appendAnalysis(caseId, analysis, pageProvenance, storage) {
     claim.analysisId ||= matching.id;
     delete claim.pageProvenance;
   }
-  const analysisId=globalThis.crypto.randomUUID();
   const idMap = new Map();
   const entityIds = new Set(value.entities.map((entity) => entity.id));
   let truncated = 0;
@@ -224,10 +234,7 @@ async function appendAnalysis(caseId, analysis, pageProvenance, storage) {
   if (truncated) {
     value.warnings.push(`Case entity limit of ${MAX_CASE_ENTITIES} reached; truncated ${truncated} new entities.`);
   }
-  if (['relations','events','claims'].some(key=>value[key].length > MAX_FINDINGS)) throw storageLimit();
-  value.analyses.push({ id:analysisId, addedAt: new Date().toISOString(), pageProvenance: structuredClone(pageProvenance) });
-  value.updatedAt = new Date().toISOString();
-  return writeCase(storage, value);
+
 }
 
 export async function clearCase(caseId, storage = defaultStorage()) {

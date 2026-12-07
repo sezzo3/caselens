@@ -15,7 +15,9 @@ console.log('Synthetic Chrome test files: '+root);
 const data=[];
 const delayMs=Number(process.env.CASELENS_DELAY_MS || (process.env.CASELENS_SLOW_MODEL === "1" ? 33000 : 0));
 const catalogs=[];
-const html='<html><body><main><h1>Case chronology</h1>'+Array.from({length:5},(_,i)=>'<div><p>Alice <strong>met Bob '+i+'</strong> in April. The hearing notes were available to the committee.</p></div>').join('')+'<table><tr><th>Date</th><th>Action</th></tr><tr><td>30 January 2026</td><td>Records released</td></tr></table></main></body></html>';
+const useBatches=process.env.CASELENS_BATCH_TEST === '1';
+const mid=useBatches?Array.from({length:170},(_,i)=>`<p>Entry ${i}: ${'the local records show a distinct synthetic inspection report for this scheduled hearing '.repeat(3)}</p>`).join('')+'<p>The final synthetic hearing concluded at the tail marker.</p>':'';
+const html='<html><body><main><h1>Case chronology</h1>'+Array.from({length:5},(_,i)=>'<div><p>Alice <strong>met Bob '+i+'</strong> in April. The hearing notes were available to the committee.</p></div>').join('')+mid+'<table><tr><th>Date</th><th>Action</th></tr><tr><td>30 January 2026</td><td>Records released</td></tr></table></main></body></html>';
 const server=createServer((req,res)=>{
  if(req.url==='/v1/models'){
   catalogs.push({method:req.method,authorization:req.headers.authorization});
@@ -26,7 +28,14 @@ const server=createServer((req,res)=>{
   let body='';req.on('data',c=>body+=c);
   req.on('end',()=>{data.push(JSON.parse(body));res.setHeader('content-type','application/json');
    const passages=JSON.parse(data.at(-1).messages[1].content.split('\n').find(line=>line.startsWith('[{"ref"')));
-   const ref=passages.find(x=>x.text.includes('Alice met Bob 0')).ref;
+   const intro=passages.find(x=>x.text.includes('Alice met Bob 0'));
+   if (!intro) {
+    const tail=passages.find(x=>x.text.includes('The final synthetic hearing concluded'));
+    const claims=tail?[{id:'c1',statement:'The final synthetic hearing concluded at the tail marker.',made_by:null,about:null,stance:'neutral',confidence:.9,evidence:[{ref:tail.ref}]}]:[];
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({entities:[],claims,relations:[],events:[]})}}]}));
+    return;
+   }
+   const ref=intro.ref;
    const entity={id:'e1',name:'Alice',type:'person',aliases:[],confidence:0.9,mentions:1,evidence_spans:[{ref}]};
    const extra = Array.from({length:13},(_,i)=>({...entity,id:'e'+(i+2),type:'org',
     name:i===0?'Regional Investigation and Oversight Committee for Public Records':`Synthetic Evidence Office ${i}`}));
@@ -115,15 +124,26 @@ try{
   const responseStart=Date.now();
   for(let i=0;i<40+Math.ceil(delayMs/100);i++){
    const status=await evaluate('document.querySelector("#status").textContent');
-   if(status?.startsWith('Analysis complete')){assert.equal(data.length,1);assert.equal(data[0].model,'synthetic-alternate');saved=true;break;}
+   if(status?.startsWith('Analysis complete')){
+    if(useBatches) {
+     assert.ok(data.length>1);
+     assert.match(data.at(-1).messages[1].content,/tail marker/);
+     assert.match(status,/Sent all \d+ captured passages/);
+     assert.match(await evaluate('document.querySelector(".data-provenance").textContent'),/1 saved analyses/);
+    } else assert.equal(data.length,1);
+    assert.ok(data.every(request=>request.model==='synthetic-alternate'));saved=true;break;
+   }
    await wait(100);
   }
   assert.ok(saved,await evaluate('document.querySelector("#status").textContent'));
   assert.ok(Date.now()-responseStart >= delayMs-1000);
-  console.log(`Native panel saved a one-request analysis with the loopback provider after ${Math.round((Date.now()-responseStart)/1000)}s`);
+  console.log(`Native panel saved one analysis after ${data.length} loopback request(s) after ${Math.round((Date.now()-responseStart)/1000)}s`);
   assert.equal(await evaluate('Boolean(document.querySelector("svg.entity-graph"))'),true);
+  assert.equal(await evaluate('Boolean(document.querySelector(".graph-depth-plane"))'),true);
+  assert.match(await evaluate('document.querySelector(".entity-node circle").style.fill'),/^url\(/);
+
   const ui = await evaluate('({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,counts:[...document.querySelectorAll(".evidence-metrics dd")].map(n=>n.textContent),captureClosed:!document.querySelector(".advanced-tools").open})');
-  assert.deepEqual(ui.counts,['14','3','0']);
+  assert.deepEqual(ui.counts,['14','3',useBatches?'1':'0']);
   assert.equal(ui.captureClosed,true);
   assert.ok(ui.scroll<=ui.width+1,`CaseLens panel has horizontal page overflow: ${JSON.stringify(ui)}`);
   if (process.env.CASELENS_PANEL_SCREENSHOT) {
@@ -135,6 +155,13 @@ try{
 
   await evaluate('document.querySelector("[data-tab=timeline]").click()');
   assert.equal(await evaluate('Boolean(document.querySelector("svg.timeline-chart"))'),true);
+  assert.ok(await evaluate('document.querySelectorAll("svg.timeline-chart radialGradient").length'));
+  if (process.env.CASELENS_TIMELINE_SCREENSHOT) {
+   await evaluate('document.querySelector("svg.timeline-chart").scrollIntoView({block:"center"})');
+   const shot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},session);
+   await writeFile(process.env.CASELENS_TIMELINE_SCREENSHOT,Buffer.from(shot.data,'base64'));
+  }
+
   await evaluate('document.querySelector("[data-tab=claims]").click()');
   await evaluate('document.querySelector("[data-tab=correlations]").click()');
   const heat = await evaluate(`(() => {
@@ -142,10 +169,12 @@ try{
    const before=document.querySelector('.heatmap-row-label').getBoundingClientRect().left;
    scroll.scrollLeft=124;
    const after=document.querySelector('.heatmap-row-label').getBoundingClientRect().left;
-   return {width:scroll.clientWidth, scrollWidth:scroll.scrollWidth, rotated:getComputedStyle(title).writingMode, intact:title.textContent, rowMove:Math.abs(before-after), nowrap:getComputedStyle(title).whiteSpace};
+   return {width:scroll.clientWidth, scrollWidth:scroll.scrollWidth, rotated:getComputedStyle(title).writingMode, intact:title.textContent, rowMove:Math.abs(before-after), wrap:getComputedStyle(title).whiteSpace, font:getComputedStyle(title).fontSize, fits:title.scrollHeight<=title.clientHeight+1&&title.scrollWidth<=title.clientWidth+1};
   })()`);
   assert.equal(heat.rotated,'vertical-rl');
-  assert.equal(heat.nowrap,'nowrap');
+  assert.equal(heat.wrap,'normal');
+  assert.equal(heat.font,'10px');
+  assert.equal(heat.fits,true,JSON.stringify(heat));
   assert.match(heat.intact,/Regional Investigation and Oversight Committee/);
   assert.ok(heat.scrollWidth>heat.width && heat.rowMove<2,JSON.stringify(heat));
   if(process.env.CASELENS_HEATMAP_SCREENSHOT) {
@@ -167,6 +196,7 @@ try{
   assert.equal(files.length,1);const report=await readFile(root+'/downloads/'+files[0],'utf8');
   assert.match(report,/^<!doctype html>/i);
   assert.match(report,/complete description that must not be shortened or hidden behind a tooltip/);
+  if(useBatches) assert.match(report,/The final synthetic hearing concluded at the tail marker/);
   const reportTarget=await call('Target.createTarget',{url:'file://'+root+'/downloads/'+files[0]});
   const reportSession=(await call('Target.attachToTarget',{targetId:reportTarget.targetId,flatten:true})).sessionId;
   await wait(200);

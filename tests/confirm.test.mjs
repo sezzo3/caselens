@@ -10,7 +10,7 @@ test('one-click Analyse displays a provider disclosure and has no analysis dialo
  const button=document.querySelector('#analyse-button');
  const disclosure=document.getElementById(button.getAttribute('aria-describedby'));
  assert.ok(disclosure.querySelector('#analysis-destination'));
- assert.match(disclosure.textContent,/Clicking Analyse sends an excerpt/);
+ assert.match(disclosure.textContent,/Clicking Analyse sends captured content/);
  assert.equal(document.querySelector('#analysis-confirmation'),null);
 });
 
