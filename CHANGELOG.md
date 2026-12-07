@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.14 — development build
+
+- Treat whitespace-only SSH hosts as unconfigured and show JSON validation errors inside the tool confirmation, without dispatching anything.
+
+## v0.1.13 — development build
+
+- Show SSH setup guidance in the panel when no host is configured; catch local bridge action errors without replacing tool output.
+
 ## v0.1.12 — development build
 
 - Correlations opens shared passages in a stable, scrollable reader on click or keyboard activation. Exact excerpts are highlighted in context without repeating the same text.

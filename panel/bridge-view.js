@@ -3,10 +3,30 @@ import { textElement } from './charts/shared.js';
 /** Untrusted bridge data is text only. Every operation is initiated by a button. */
 export function createBridgeView(host, transport, settings = {}) {
   const doc = host.ownerDocument;
+  const argumentError = 'Enter the tool arguments as a valid JSON object.';
+  function parseArguments(value) {
+    try {
+      const parsed = JSON.parse(value);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch {}
+    return null;
+  }
   const el = (tag, role, text = '') => { const node = textElement(doc, tag, '', text); node.dataset.role = role; return node; };
+  const feedback = el('p', 'bridge-feedback');
+  feedback.setAttribute('role', 'status');
+  host.append(feedback);
   const button = (action, label, handler, parent = host) => {
     const node = el('button', '', label); node.type = 'button'; node.dataset.action = action;
-    node.addEventListener('click', () => { Promise.resolve(handler()).catch(() => { output.textContent = 'Bridge operation failed'; }); }); parent.append(node); return node;
+    node.addEventListener('click', async () => {
+      feedback.textContent = '';
+      try {
+        await handler();
+      } catch {
+        feedback.textContent = 'Bridge operation failed. Check the local bridge connection and retry.';
+      }
+    });
+    parent.append(node);
+    return node;
   };
   const status = el('span', 'connection', 'disconnected'); status.setAttribute('role', 'status');
   host.append(status);
@@ -21,9 +41,13 @@ export function createBridgeView(host, transport, settings = {}) {
   drawer.append(tools, description, args); host.append(drawer);
   button('refresh', 'Refresh tools and tunnel', refresh, drawer);
   button('run', 'Review tool call', () => {
-    const tool = catalog[Number(tools.value)]; if (!tool) throw new Error('Select a tool');
-    const parsed = JSON.parse(args.value);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Arguments must be an object');
+    const tool = catalog[Number(tools.value)];
+    if (!tool) { feedback.textContent = 'Refresh the tool list and select a tool first.'; return; }
+    const parsed = parseArguments(args.value);
+    if (!parsed) {
+      feedback.textContent = argumentError;
+      return;
+    }
     const params = { server: tool.server, name: tool.name, arguments: parsed };
     show('tool', params, `Server: ${params.server}\nTool: ${params.name}\nExact arguments:\n${JSON.stringify(parsed, null, 2)}`);
   }, drawer);
@@ -36,15 +60,29 @@ export function createBridgeView(host, transport, settings = {}) {
   const modal = el('section', 'confirmation'); modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.setAttribute('aria-label', 'Confirm bridge action'); modal.hidden = true;
   const details = el('pre', 'confirmation-data'); modal.append(details); host.append(modal);
   const canonicalArgs = el('textarea', 'confirmation-args'); canonicalArgs.setAttribute('aria-label', 'Canonical tool JSON arguments (editable)'); canonicalArgs.hidden = true; modal.append(canonicalArgs);
+  const confirmationFeedback = el('p', 'confirmation-feedback');
+  confirmationFeedback.id = 'bridge-confirmation-feedback';
+  confirmationFeedback.setAttribute('role', 'status');
+  canonicalArgs.setAttribute('aria-describedby', confirmationFeedback.id);
+  modal.append(confirmationFeedback);
+  function clearConfirmationError() {
+    confirmationFeedback.textContent = '';
+    canonicalArgs.removeAttribute('aria-invalid');
+  }
+  canonicalArgs.addEventListener('input', clearConfirmationError);
   button('confirm', 'Confirm once', confirm, modal); button('reject', 'Reject', reject, modal);
   let catalog = [], pending = null, result;
   let tunnelState = { status: 'down' };
   let generation = 0, opening = null;
+  function configuredHost() {
+    return typeof settings.ssh?.host === 'string' ? settings.ssh.host.trim() : '';
+  }
   function renderTunnel() {
-    tunnel.textContent = `Tunnel ${settings.ssh?.host || '(not configured)'}: ${tunnelState.status}; loopback port ${tunnelState.port || '—'}; host fingerprint ${tunnelState.fingerprint || 'not yet reported'}`;
+    tunnel.textContent = `Tunnel ${configuredHost() || '(not configured)'}: ${tunnelState.status}; loopback port ${tunnelState.port || '—'}; host fingerprint ${tunnelState.fingerprint || 'not yet reported'}`;
   }
   function show(kind, params, text) {
     pending = { kind, params }; details.textContent = text;
+    clearConfirmationError();
     canonicalArgs.hidden = kind !== 'tool';
     canonicalArgs.value = kind === 'tool' ? JSON.stringify(params.arguments, null, 2) : '';
     modal.hidden = false;
@@ -64,9 +102,16 @@ export function createBridgeView(host, transport, settings = {}) {
   }
   tools.addEventListener('change', () => { description.textContent = catalog[Number(tools.value)]?.description || ''; });
   function openTunnel() {
-    if (opening || tunnelState.id) throw new Error('Close the existing tunnel first');
-    if (!settings.ssh?.host) throw new Error('Configure SSH in options');
-    const { host, port, user, auth, keyPath, remotePort } = settings.ssh;
+    if (opening || tunnelState.id) {
+      feedback.textContent = 'Close the existing SSH tunnel before opening another.';
+      return;
+    }
+    const host = configuredHost();
+    if (!host) {
+      feedback.textContent = 'To use an SSH tunnel, open Provider options and configure Remote over SSH. Other providers do not need SSH.';
+      return;
+    }
+    const { port, user, auth, keyPath, remotePort } = settings.ssh;
     const params = { host, port, user, authMode: auth, keyPath, remotePort };
     if (auth === 'password') params.password = password.value;
     if (auth === 'keyfile') params.passphrase = password.value;
@@ -76,8 +121,14 @@ export function createBridgeView(host, transport, settings = {}) {
   async function confirm() {
     const action = pending; if (!action) return;
     if (action.kind === 'tool') {
-      const parsed = JSON.parse(canonicalArgs.value);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Arguments must be an object');
+      const parsed = parseArguments(canonicalArgs.value);
+      if (!parsed) {
+        confirmationFeedback.textContent = argumentError;
+        canonicalArgs.setAttribute('aria-invalid', 'true');
+        canonicalArgs.focus();
+        return;
+      }
+      clearConfirmationError();
       action.params.arguments = parsed;
       canonicalArgs.value = JSON.stringify(parsed, null, 2);
     }

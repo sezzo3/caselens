@@ -342,6 +342,8 @@ button:disabled { color: #93a1b0; cursor: not-allowed; opacity: .7; }
 #bridge-view [data-role="connection"]::before { content: '● '; color: #8291a3; }
 #bridge-view [data-state="connected"]::before { color: #48c78e; }
 #bridge-view [data-state="error"]::before { color: #ef6464; }
+#bridge-view :is([data-role="bridge-feedback"], [data-role="confirmation-feedback"]) { margin: 0 0 8px; color: #f0d48a; }
+#bridge-view :is([data-role="bridge-feedback"], [data-role="confirmation-feedback"]):empty { margin: 0; }
 #bridge-view pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; }
 #bridge-view textarea, #bridge-view select { width: 100%; box-sizing: border-box; }
 #bridge-view [role="dialog"] { position: fixed; inset: 10% 8px auto; z-index: 100; background: #111418; border: 2px solid #e3b341; padding: 16px; box-shadow: 0 0 0 100vmax #000b; }

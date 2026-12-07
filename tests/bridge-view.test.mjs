@@ -40,12 +40,19 @@ test('MCP confirmation has editable canonical JSON and invalid edits never dispa
  const editor=host.querySelector('[data-role="confirmation-args"]');
  assert.ok(editor); assert.equal(editor.hidden,false);
  assert.equal(editor.value,JSON.stringify({original:true},null,2));
- for(const invalid of ['{bad','[]','null']) {
-  editor.value=invalid; await assert.rejects(view.confirm());
+ const priorOutput=host.querySelector('[data-role="output"]');
+ priorOutput.textContent='Previous tool output';
+ for(const invalid of ['{bad','[]','null','42','"x"','']) {
+  editor.value=invalid; host.querySelector('[data-action="confirm"]').click();
+  assert.match(host.querySelector('[data-role="confirmation-feedback"]').textContent,/valid JSON object/);
+  assert.equal(editor.getAttribute('aria-invalid'),'true');
+  assert.equal(priorOutput.textContent,'Previous tool output');
   assert.equal(calls.filter(c=>c.method==='tools/call').length,0);
   assert.equal(host.querySelector('[role="dialog"]').hidden,false);
  }
  editor.value=JSON.stringify({query:hostile}); await view.confirm();
+ assert.equal(editor.hasAttribute('aria-invalid'),false);
+ assert.equal(host.querySelector('[data-role="confirmation-feedback"]').textContent,'');
  assert.deepEqual(calls.at(-1).params.arguments,{query:hostile});
  assert.equal(host.querySelector('img'),null);
 });
@@ -77,11 +84,11 @@ test('SSH cancellation close failure stays error with real ID available for retr
   if(method==='tunnel/close') return failClose ? Promise.reject(new Error('close failed')) : Promise.resolve({status:'down'});
  }};
  const view=createBridgeView(host,transport,{ssh:{host:'example.test'}});
- view.openTunnel(); const opening=view.confirm(); assert.throws(()=>view.openTunnel(),/Close the existing/);
+ view.openTunnel(); const opening=view.confirm(); view.openTunnel(); assert.match(host.querySelector('[data-role="bridge-feedback"]').textContent,/Close the existing/);
  host.querySelector('[data-action="close-tunnel"]').click();
  resolveOpen({id:'retry-id',status:'up'}); await assert.rejects(opening,/close failed/);
  assert.match(host.querySelector('[data-role="tunnel"]').textContent,/: error/);
- assert.throws(()=>view.openTunnel(),/Close the existing/);
+ view.openTunnel(); assert.match(host.querySelector('[data-role="bridge-feedback"]').textContent,/Close the existing/);
  failClose=false; host.querySelector('[data-action="close-tunnel"]').click(); await Promise.resolve();
  assert.deepEqual(calls.at(-1),{method:'tunnel/close',params:{id:'retry-id'}});
  assert.match(host.querySelector('[data-role="tunnel"]').textContent,/: down/);
@@ -95,4 +102,38 @@ test('SSH action gate, TOFU confirm and reject travel over transport; configured
  else { await view.reject(); assert.ok(!calls.some(c=>c.method==='tunnel/close')); assert.ok(!calls.some(c=>c.params?.confirmFingerprint)); }
  assert.ok(host.textContent.includes('example.test'));
  }
+});
+
+test('unconfigured SSH click gives guidance without requests or a confirmation', () => {
+ const {document} = parseHTML('<section></section>');
+ const host = document.querySelector('section');
+ const calls = [];
+ createBridgeView(host, {request: (...args) => calls.push(args)});
+ assert.doesNotThrow(() => host.querySelector('[data-action="open-tunnel"]').click());
+ assert.match(host.querySelector('[data-role="bridge-feedback"]').textContent, /Provider options.*Other providers do not need SSH/);
+ assert.equal(host.querySelector('[data-role="confirmation"]').hidden, true);
+ assert.deepEqual(calls, []);
+});
+
+test('the review button handles invalid JSON without changing tool output or making requests', async () => {
+ const {host,view,calls} = setup();
+ await view.refresh();
+ host.querySelector('[data-role="args"]').value = '{invalid';
+ host.querySelector('[data-role="output"]').textContent = 'Previous tool result';
+ assert.doesNotThrow(() => host.querySelector('[data-action="run"]').click());
+ assert.match(host.querySelector('[data-role="bridge-feedback"]').textContent, /valid JSON object/);
+ assert.equal(host.querySelector('[data-role="output"]').textContent, 'Previous tool result');
+ assert.equal(host.querySelector('[data-role="confirmation"]').hidden, true);
+ assert.deepEqual(calls.map(call => call.method), ['tools/list']);
+});
+
+test('whitespace-only SSH hosts are treated as unconfigured without opening or requesting anything', () => {
+ const {document} = parseHTML('<section></section>');
+ const host = document.querySelector('section'), calls = [];
+ createBridgeView(host, {request: (...args) => calls.push(args)}, {ssh:{host:'  \t  '}});
+ host.querySelector('[data-action="open-tunnel"]').click();
+ assert.match(host.querySelector('[data-role="bridge-feedback"]').textContent, /Provider options/);
+ assert.match(host.querySelector('[data-role="tunnel"]').textContent, /not configured/);
+ assert.equal(host.querySelector('[data-role="confirmation"]').hidden, true);
+ assert.deepEqual(calls, []);
 });

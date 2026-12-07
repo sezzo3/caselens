@@ -118,6 +118,52 @@ try{
   await call('Runtime.enable',{},session);
   await call('Log.enable',{},session);
   const evaluate=async expression=>(await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},session)).result.value;
+  const ssh = await evaluate(`(() => {
+    const advanced = document.querySelector('.advanced-tools');
+    advanced.open = true;
+    document.querySelector('[data-action="open-tunnel"]').click();
+    const b = document.querySelector('#bridge-view');
+    const result = {feedback:b.querySelector('[data-role="bridge-feedback"]').textContent,
+      visible:b.querySelector('[data-role="bridge-feedback"]').getBoundingClientRect().height>0,
+      confirmation:!b.querySelector('[data-role="confirmation"]').hidden};
+    advanced.open = false;
+    return result;
+  })()`);
+  assert.match(ssh.feedback,/Provider options.*Other providers do not need SSH/);
+  assert.equal(ssh.visible,true);
+  assert.equal(ssh.confirmation,false);
+  console.log('Unconfigured SSH shows in-panel guidance without a confirmation or runtime exception.');
+  const validation = await evaluate(`(async () => {
+    const {createBridgeView} = await import('./bridge-view.js');
+    const host = document.createElement('section');
+    document.body.append(host);
+    const calls = [];
+    const view = createBridgeView(host,{request: async method => {
+      calls.push(method);
+      return {tools:[{server:'fixture',name:'fixture'}]};
+    }},{ssh:{host:'   '}});
+    const q = (role) => host.querySelector('[data-role="' + role + '"]');
+    const click = (action) => host.querySelector('[data-action="' + action + '"]').click();
+    click('open-tunnel');
+    const blankBlocked = q('confirmation').hidden && calls.length === 0
+      && q('bridge-feedback').textContent.includes('Provider options');
+    await view.refresh();
+    click('run');
+    q('output').textContent = 'Previous output';
+    q('confirmation-args').value = 'invalid';
+    click('confirm');
+    const invalid = {message:q('confirmation-feedback').textContent, visible:q('confirmation-feedback').getBoundingClientRect().height>0,
+      stillOpen:!q('confirmation').hidden, focused:document.activeElement===q('confirmation-args'), prior:q('output').textContent};
+    host.remove();
+    return {blankBlocked,invalid,calls};
+  })()`);
+  assert.deepEqual(validation,{
+    blankBlocked:true,
+    invalid:{message:'Enter the tool arguments as a valid JSON object.',visible:true,stillOpen:true,focused:true,prior:'Previous output'},
+    calls:['tools/list'],
+  });
+  console.log('Whitespace SSH host and invalid confirmation JSON both stay local with actionable guidance.');
+
   await evaluate('document.querySelector("#analyse-button").click()');
   assert.match(await evaluate('document.querySelector("#analysis-destination").textContent'),/127\.0\.0\.1.*synthetic-alternate/);
   assert.equal(await evaluate('Boolean(document.querySelector("#analysis-confirmation, [data-action=allow]"))'),false);
