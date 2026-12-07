@@ -41,11 +41,16 @@ export function render(container, data, options = {}) {
   const items = [];
   for (const event of data) {
     const item = textElement(document, 'li', 'finding-card', '');
+    const disclosure = textElement(document, 'details', 'timeline-disclosure', '');
+    const summary = textElement(document, 'summary', '', '');
     const date = event.date ? `${items.length + 1}. ${event.date}${event.precision !== 'day' ? ` (${event.precision} only)` : ''}` : 'Date not stated';
-    if (event.precision !== 'unknown') items.push(item);
-    item.append(textElement(document, 'p', 'finding-meta', date),
-      textElement(document, 'p', 'finding-summary', event.description));
-    appendFindingEvidence(document, item, event.evidence, options.sources);
+    if (event.precision !== 'unknown') items.push({item,disclosure,summary});
+    summary.append(textElement(document, 'span', 'finding-meta', date),
+      textElement(document, 'span', 'finding-summary', event.description));
+    disclosure.append(summary);
+    if (event.evidence?.length) appendFindingEvidence(document, disclosure, event.evidence, options.sources);
+    else disclosure.append(textElement(document, 'p', 'finding-meta', 'No saved source quote.'));
+    item.append(disclosure);
     list.append(item);
   }
   const known = data.filter((event) => event.precision !== 'unknown');
@@ -89,11 +94,11 @@ export function render(container, data, options = {}) {
   }
 
   function jumpTo(index) {
-    const item = items[index];
-    if (!item) return;
-    item.tabIndex = -1;
-    item.focus?.({ preventScroll:true });
-    item.scrollIntoView?.({ block:'nearest' });
+    const selected = items[index];
+    if (!selected) return;
+    selected.disclosure.open = true;
+    selected.summary.focus?.({ preventScroll:true });
+    selected.item.scrollIntoView?.({ block:'nearest' });
   }
 
   const brush = singleDate ? null : d3.brushX().on('end', (event) => {

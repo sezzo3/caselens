@@ -1,4 +1,5 @@
 import { toClaimMatrix, toCoMentions } from '../src/adapters.js';
+import { safeEvidenceUrl } from '../src/source-url.js';
 
 export const EXPORT_WARNING = 'Exports are unencrypted and are not removed by Clear case.';
 
@@ -33,6 +34,7 @@ export function sanitizeCaseName(value) {
 export function formatPublicJson(value) {
   return JSON.stringify(value, (key, item) => {
     if (/^(?:block_ids?|blockIds?)$/.test(key)) return undefined;
+    if (/^(?:url|sourceUrl|canonicalUrl)$/.test(key) && typeof item === 'string') return safeEvidenceUrl(item) ?? undefined;
     if (key === 'blocks' && Array.isArray(item)) {
       return item.map(block => {
         if (!block || typeof block !== 'object' || Array.isArray(block)) return block;

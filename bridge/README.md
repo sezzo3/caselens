@@ -41,3 +41,7 @@ npm test
 ```
 
 The tests generate SSH keys and run MCP, SSH, and HTTP mocks entirely on loopback. They cover pairing/Origin checks, token rotation and file permissions, auth timeout/rate limiting, malformed/oversized/deep frames, immutable MCP configuration, echo and output bounds, TOFU confirmation, changed-host-key failure, forwarding/status, and tunnel closure.
+
+## Extension research
+
+CaseLens 0.1.21 uses its own public-index search. No bridge is needed for research unless your selected model itself is reached through an SSH tunnel. The companion is still available for separately enabled MCP and SSH use.

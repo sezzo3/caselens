@@ -163,6 +163,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (sender.tab || sender.url !== chrome.runtime.getURL('panel/index.html')) return false;
+  if (message?.type === 'RESEARCH_MODEL_SETTINGS') {
+    (async()=>{
+      const settings=await analysisSettings();
+      if (settings.provider==='ssh' && (!tunnelPort || bridge.status!=='connected' || tunnelSettings!==JSON.stringify(settings.ssh))) {
+        throw new Error('Open your configured SSH tunnel first.');
+      }
+      return settings;
+    })().then(result=>sendResponse({ok:true,result})).catch(error=>sendResponse({ok:false,error:error.message}));
+    return true;
+  }
   if (message?.type === 'BRIDGE_CONNECT' || message?.type === 'BRIDGE_RPC') {
     (async () => {
       if (message.type === 'BRIDGE_CONNECT') return connectBridge();

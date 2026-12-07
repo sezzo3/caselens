@@ -2,7 +2,7 @@
 
 CaseLens is a Manifest V3 Chrome extension for OSINT and case-tracking page analysis. It extracts readable page text, tables and repeated records on demand, sends bounded context to a provider you choose, validates the response, and displays entities, relationships, events and claims. Findings are model assertions, not verified facts: check the evidence against the original page.
 
-This is the v0.1.16 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
+This is the v0.1.21 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
 
 ## Install (load unpacked)
 
@@ -54,11 +54,17 @@ Read the privacy warnings in the actual [options page](src/options.html):
 5. Using a hosted provider may cost money. Long captures are sent in sequential batches, without sampling or skipping captured passages. Each batch can be billed by the provider. All successful batches save together as one page analysis. If any batch fails, the case is not changed. Extra calls may also be made to the same model for evidence repair or connection retries. A changed tab or provider configuration before dispatch prevents the pending request from being sent.
 6. On success inspect the extraction status (strategy, confidence, size, warnings and truncation), expandable preview and chart tabs:
    - **Entities:** D3 relationship graph; bubble size reflects mentions. Click a bubble or link to open its full saved evidence, scroll, and close with × or Escape.
-   - **Timeline:** dated events, unknown dates last.
+   - **Timeline:** dated events, unknown dates last. Click a date and event title to expand its evidence.
    - **Claims:** stance matrix by maker and subject.
    - **Correlations:** entity co-mentions in shared extraction blocks, not proof of causation.
    - **Raw JSON:** validated analysis as literal text.
 7. Select a highlighted count in **Correlations** to open the shared passages in a scrollable reader. Close it with **Close** or Escape. In Timeline and Claims, hover or focus marks to preview evidence quotes. Sparse pages can legitimately produce empty states; schema validation does not establish factual accuracy.
+
+## Optional public-source research
+
+After a case has a saved analysis, open **Search public sources → Research with AI**. Choose an event or claim and review the proposed question; you do not have to write queries. Click **Start AI research**. If Chrome asks for access to the public indexes, allow it to continue. CaseLens searches English Wikipedia and the U.S. Federal Register in the background. Your existing configured AI model writes the queries and compares indexed text excerpts and abstracts. No visible tabs, extra search key, companion or Terminal setup are required. The separate SSH model option still needs its SSH connection. The search is not full-web coverage and does not open and read arbitrary pages. Results are leads, not verified facts. Your AI provider may charge; findings are not automatically saved.
+
+For manual lookups, choose a tool, check the query or public URL, then select **Start**. The chosen site opens in a browser tab; the extension does not search in the background, need a new account, or send your whole case to the search site. Open a result you want to investigate, return to CaseLens, and use the source review action. The configured model may charge for the follow-up analysis. Save or discard the reviewed findings explicitly. For an archive result, distinguish the capture timestamp from the event date.
 
 ## Cases, export and Clear case
 
@@ -66,7 +72,7 @@ Use the case name input and **New case** to start an empty named case; the selec
 
 Click **Export case** to download one self-contained HTML report with the clickable entity network, full timeline, claims and co-mention heatmap, plus evidence and source details. It always uses the exact case snapshot displayed, regardless of the active tab. Large charts use labelled overviews. To keep the complete machine-readable record, switch to **Raw JSON** and click **Download JSON**. Demo fixtures are separate and cannot be exported as a real case.
 
-Exports are unencrypted, outside browser storage and outside **Clear case**. The HTML is generated locally and contains no executable content or remote assets. Open it in Chrome and choose **Print → Save as PDF** for an A4 report with expanded evidence, a source register and a compact list in place of the wide heatmap.
+Exports are unencrypted, outside browser storage and outside **Clear case**. The HTML is generated locally and contains no executable content or remote assets. Open it in Chrome and choose **Print → Save as PDF** for an A4 report with expanded evidence and a passage-led Correlations section in place of the wide heatmap.
 
 **Clear case** deletes the selected stored case, clears capture storage, panel previews, tool context and pending analysis approval. It does not erase provider settings, keys, other cases or downloads. Already-dispatched provider requests cannot be recalled. After deletion the panel loads another existing case, or creates an empty Untitled case if none remain. Verify real persistence/deletion during dogfood.
 
@@ -126,3 +132,5 @@ npm run verify-bundle
 ```
 
 Bridge tests use local mock MCP/SSH/HTTP services, not real provider credentials. For the human-only Chrome session and pre-tag sign-off use [docs/DOGFOOD.md](docs/DOGFOOD.md). Documentation preparation does not claim that session has passed.
+
+**Privacy and terms:** [Live privacy policy](https://baktiaya.com/privacy) · [Live terms of use](https://baktiaya.com/caselens-terms). Source copies: [PRIVACY.md](PRIVACY.md) and [TERMS.md](TERMS.md).

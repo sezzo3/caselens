@@ -4,6 +4,9 @@ import { createCaseFlow } from './case-flow.js';
 import { createChartView, renderFailure } from './view.js';
 import { createBridgeView } from './bridge-view.js';
 import { formatPublicJson } from './export.js';
+import { createPublicSources, reviewablePublicUrl } from './public-sources.js';
+import { createAutomatedResearch } from './automated-research.js';
+import { PUBLIC_INDEX_ORIGINS, searchPublicIndexes } from '../src/public-index.js';
 
 let bridgeView;
 async function bridgeMessage(message) {
@@ -39,6 +42,31 @@ const progress = document.querySelector('#capture-progress');
 const preview = document.querySelector('#extraction-preview');
 const previewContent = document.querySelector('#preview-content');
 const extractionSummary = document.querySelector('#extraction-summary');
+const clearCaseButton = document.querySelector('#clear-case');
+const researchSettings=()=>chrome.storage.local.get(['provider','apiKey','model','baseUrl','ssh']);
+const autoResearch=createAutomatedResearch(document.querySelector('#public-research'),{
+  readSettings: async()=>{
+    const result=await chrome.runtime.sendMessage({type:'RESEARCH_MODEL_SETTINGS'});
+    if(!result?.ok)throw new Error(result?.error || 'Could not read the selected model settings.');
+    return result.result;
+  },
+  requestIndexes:()=>chrome.permissions.request({origins:[...PUBLIC_INDEX_ORIGINS]}),
+  searchSources:searchPublicIndexes,
+  openSource:url=>chrome.tabs.create({url}),
+});
+const research = createPublicSources(document.querySelector('#public-research'), {
+  openTab: url => chrome.tabs.create({url}),
+  review: () => runAnalysis(undefined, true),
+  save: async ({result,caseId}) => {
+    if (caseId !== caseFlow.activeId) throw new Error('The active case changed.');
+    analyse.disabled = start.disabled = caseSelector.disabled = newCase.disabled = clearCaseButton.disabled = true;
+    try {
+      await renderAnalysis(result);
+    } finally {
+      analyse.disabled = start.disabled = caseSelector.disabled = newCase.disabled = clearCaseButton.disabled = false;
+    }
+  },
+});
 
 function capturing(active) {
   analyse.disabled = active;
@@ -46,6 +74,7 @@ function capturing(active) {
   stop.disabled = !active;
   mode.disabled = active;
   progress.hidden = !active;
+  research.setWorking(active);
 }
 
 function summary(result) {
@@ -119,6 +148,7 @@ async function refreshDestination() {
     const destination = analysisDestination(settings);
     if (revision !== disclosureRevision) return;
     displayedDestination = destination;
+    void researchSettings().then(autoResearch.settingsStatus).catch(()=>autoResearch.settingsStatus(null));
     destinationLabel.textContent = `${destination.host} (${destination.model})`;
   } catch { /* Settings can be incomplete; the panel explains this on Analyse. */ }
 }
@@ -128,18 +158,25 @@ let activeAnalysis;
 const cancelAnalysis = document.querySelector('#cancel-analysis');
 const elapsed = document.querySelector('#analysis-elapsed');
 cancelAnalysis.addEventListener('click', () => activeAnalysis?.abort());
-document.defaultView?.addEventListener('pagehide', () => activeAnalysis?.abort());
+document.defaultView?.addEventListener('pagehide', () => { activeAnalysis?.abort(); research.reset(); autoResearch.reset(); });
 chrome.storage.onChanged?.addListener((changes, area) => {
   if (area === 'local' && ['provider','apiKey','model','baseUrl','ssh'].some(key => Object.hasOwn(changes,key))) {
     activeAnalysis?.abort();
+    autoResearch.reset(); autoResearch.settingsStatus(null);
     void refreshDestination();
   }
 });
-async function runAnalysis(retryFor) {
-  if (analyse.disabled) return;
+async function runAnalysis(retryFor, reviewOnly = false) {
+  if (analyse.disabled || research.isSaving()) return;
+  if (research.hasDraft()) {
+    status.textContent = 'Save or discard your public source draft before analysing again.';
+    return;
+  }
+  const caseAtStart = caseFlow.activeId;
   const generation = ++analysisGeneration;
   const controller = new AbortController();
   activeAnalysis = controller;
+  research.setWorking(true);
   analyse.disabled = start.disabled = true;
   caseSelector.disabled = newCase.disabled = true;
   cancelAnalysis.hidden = false;
@@ -150,7 +187,7 @@ async function runAnalysis(retryFor) {
   const destinationAtClick = displayedDestination;
   let job, clock;
   try {
-    const prepared = await chrome.runtime.sendMessage({ type: 'PREPARE_ANALYSIS', ...(retryFor ? {retryFor} : {toolContext:bridgeView.takeContext()}) });
+    const prepared = await chrome.runtime.sendMessage({ type: 'PREPARE_ANALYSIS', ...(retryFor ? {retryFor} : reviewOnly ? {} : {toolContext:bridgeView.takeContext()}) });
     if (generation !== analysisGeneration) return;
     controller.signal.throwIfAborted();
     if (!prepared?.ok) { renderFailure(previewContent,prepared || {error:'Could not prepare analysis'},()=>chrome.runtime.openOptionsPage()); preview.hidden=false; preview.open=true; status.textContent='Analysis could not start.'; return; }
@@ -164,6 +201,10 @@ async function runAnalysis(retryFor) {
     controller.signal.throwIfAborted();
     if (!claimed?.ok) throw new Error(claimed?.error || 'Analysis approval expired; try again.');
     job = claimed.result;
+    if (reviewOnly) {
+      reviewablePublicUrl(job.extraction.url);
+      if (job.extraction.canonicalUrl) reviewablePublicUrl(job.extraction.canonicalUrl);
+    }
     status.textContent = `Waiting for ${job.settings.model || 'the selected model'}… Keep CaseLens open or cancel to stop waiting.`;
     const startedAt = Date.now();
     const tick = () => {
@@ -179,7 +220,11 @@ async function runAnalysis(retryFor) {
     if (generation !== analysisGeneration) return;
     controller.signal.throwIfAborted();
     cancelAnalysis.hidden = true;
-    await renderAnalysis(result);
+    if (reviewOnly && caseAtStart === caseFlow.activeId) {
+      status.textContent = research.stage(result,caseAtStart)
+        ? 'Public source reviewed. Review before saving.'
+        : 'No source-backed findings to save.';
+    } else if (!reviewOnly) await renderAnalysis(result);
   } catch (error) {
     if (generation !== analysisGeneration) return;
     if (controller.signal.aborted) {
@@ -190,7 +235,7 @@ async function runAnalysis(retryFor) {
     const extraction = job?.extraction;
     renderFailure(previewContent, {error:error.message,code:error.code,rawOutput:error.rawOutput,extraction},
       () => chrome.runtime.openOptionsPage(),
-      !retryFor && timeout && extraction?.originTag ? () => runAnalysis(extraction.originTag) : null);
+      !retryFor && timeout && extraction?.originTag ? () => runAnalysis(extraction.originTag, reviewOnly) : null);
     preview.hidden = false;
     preview.open = true;
     status.textContent = timeout ? 'Model request timed out.' : 'Analysis could not complete.';
@@ -199,6 +244,7 @@ async function runAnalysis(retryFor) {
     if (activeAnalysis === controller) { activeAnalysis = null; elapsed.hidden = true; }
     if (generation === analysisGeneration) {
       analyse.disabled = start.disabled = false;
+      research.setWorking(false);
       caseSelector.disabled = newCase.disabled = false;
       cancelAnalysis.hidden = true;
     }
@@ -260,7 +306,11 @@ chrome.runtime.onMessage.addListener((message,sender) => {
 const caseSelector = document.querySelector('#case-selector');
 const newCase = document.querySelector('#new-case');
 const caseName = document.querySelector('#case-name');
-const caseFlow = createCaseFlow({render:(record, blocks) => chartView.setCase(record, blocks)});
+const caseFlow = createCaseFlow({render:(record, blocks) => {
+  chartView.setCase(record, blocks);
+  autoResearch.setEvents(record.events,record.claims);
+  research.setAvailable(record.analyses.length > 0);
+}});
 async function refreshCases() {
   caseSelector.replaceChildren();
   for (const record of await caseFlow.list()) {
@@ -269,6 +319,10 @@ async function refreshCases() {
   }
 }
 async function manageCase(action) {
+  if (research.isSaving()) return;
+  research.reset();
+  autoResearch.reset();
+  research.setWorking(true);
   analyse.disabled = caseSelector.disabled = newCase.disabled = document.querySelector('#clear-case').disabled = true;
   try {
     await action(); await refreshCases();
@@ -276,7 +330,7 @@ async function manageCase(action) {
     if(demo){demo.dataset.open='no';demo.textContent='Try demo';}
     previewContent.replaceChildren(); preview.hidden = true;
   } catch(error) { status.textContent = `Case operation failed: ${error.message}`; }
-  finally { analyse.disabled = caseSelector.disabled = newCase.disabled = document.querySelector('#clear-case').disabled = false; }
+  finally { research.setWorking(false); analyse.disabled = caseSelector.disabled = newCase.disabled = clearCaseButton.disabled = false; }
 }
 await refreshDestination();
 await manageCase(() => caseFlow.init());
@@ -287,6 +341,9 @@ demoButton.addEventListener('click',async()=>{
     await manageCase(()=>caseFlow.select(caseFlow.activeId));
     return;
   }
+  research.reset();
+  autoResearch.reset();
+  research.setAvailable(false);
   demoButton.dataset.open='yes';
   demoButton.textContent='Back to my case';
   resetPreview();

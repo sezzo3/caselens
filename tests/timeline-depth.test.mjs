@@ -48,3 +48,19 @@ test('Timeline opens with the chart and zoom above the evidence list', () => {
     assert.equal(host.querySelectorAll('.timeline-list .finding-card').length,2);
   } finally { clean(); }
 });
+
+test('Timeline starts compact and activating a chart marker opens only its evidence', () => {
+  const {document,window}=parseHTML('<main></main>');
+  const host=document.querySelector('main');
+  const dispose=render(host,[{
+    id:'test',date:'2026-12-06',precision:'day',description:'Public statement issued',
+    evidence:[{quote:'Exact saved quote'}],
+  }],{width:360});
+  const details=host.querySelector('.timeline-disclosure');
+  assert.equal(details.hasAttribute('open'),false);
+  assert.match(details.querySelector('summary').textContent,/2026-12-06.*Public statement issued/);
+  host.querySelector('.timeline-event circle').dispatchEvent(new window.Event('click'));
+  assert.equal(details.open,true);
+  assert.match(details.querySelector('blockquote').textContent,/Exact saved quote/);
+  dispose();
+});

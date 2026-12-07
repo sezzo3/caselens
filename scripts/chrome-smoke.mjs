@@ -13,6 +13,10 @@ for(const name of ['manifest.json','assets','src','panel','vendor']){
 }
 console.log('Synthetic Chrome test files: '+root);
 const data=[];
+const autoResearchRequests=[];
+const indexCalls=[];
+const indexQuote='The fixture notice was issued on 6 December 2026.';
+const wikiQuote='The fictional port was referred to in an older encyclopedia entry.';
 const delayMs=Number(process.env.CASELENS_DELAY_MS || (process.env.CASELENS_SLOW_MODEL === "1" ? 33000 : 0));
 const catalogs=[];
 const useBatches=process.env.CASELENS_BATCH_TEST === '1';
@@ -26,7 +30,17 @@ const server=createServer((req,res)=>{
  }
  if(req.url==='/v1/chat/completions'){
   let body='';req.on('data',c=>body+=c);
-  req.on('end',()=>{data.push(JSON.parse(body));res.setHeader('content-type','application/json');
+  req.on('end',()=>{const request=JSON.parse(body);res.setHeader('content-type','application/json');
+   const system=request.messages[0].content;
+   if (/^Write up to three distinct short text queries|^Identify relevant verbatim passages/.test(system)) {
+    autoResearchRequests.push(request);
+    const result=system.startsWith('Write up to') ? {queries:['fictional port public notice']} : {findings:[
+     {sourceId:1,quote:wikiQuote,date:'1950-01-01'},
+     {sourceId:2,quote:indexQuote,date:'2026-12-06'},
+    ]};
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(result)}}]}));return;
+   }
+   data.push(request);
    const passages=JSON.parse(data.at(-1).messages[1].content.split('\n').find(line=>line.startsWith('[{"ref"')));
    const intro=passages.find(x=>x.text.includes('Alice met Bob 0'));
    if (!intro) {
@@ -51,13 +65,20 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const url='http://127.0.0.1:'+server.address().port+'/fixture';
 const chrome=spawn(process.env.CHROME_BINARY || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
  ['--headless','--window-size=1240,940','--no-first-run','--disable-gpu','--disable-background-networking','--enable-unsafe-extension-debugging','--remote-debugging-pipe','--user-data-dir='+root+'/profile','about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe']});
-let sequence=0,buffer='';const active=new Map(); const runtimeErrors=[];
+let sequence=0,buffer='';const active=new Map(); const runtimeErrors=[]; const fixtureResponses = new Map();
 function call(method,params={},sessionId){return new Promise((resolve,reject)=>{
  const id=++sequence;const timer=setTimeout(()=>{active.delete(id);reject(Error(method+' timed out'));},5000);
  active.set(id,{resolve,reject,timer,method});chrome.stdio[3].write(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})})+'\0');
 });}
 chrome.stdio[4].on('data',piece=>{buffer+=piece.toString();
  while(buffer.includes('\0')){const split=buffer.indexOf('\0');const reply=JSON.parse(buffer.slice(0,split));buffer=buffer.slice(split+1);
+ if(reply.method==='Fetch.requestPaused' && fixtureResponses.has(reply.sessionId)){
+  const entry=fixtureResponses.get(reply.sessionId);
+  const {body,contentType,headers=[]}=typeof entry==='function' ? entry(reply.params.request) : {body:entry,contentType:'text/html; charset=utf-8'};
+  void call('Fetch.fulfillRequest',{requestId:reply.params.requestId,responseCode:200,
+    responseHeaders:[{name:'Content-Type',value:contentType},...headers],
+    body:Buffer.from(body).toString('base64')},reply.sessionId).catch(e=>runtimeErrors.push(e.message));
+ }
  if(reply.method==='Runtime.exceptionThrown') runtimeErrors.push(reply.params.exceptionDetails.exception?.description || reply.params.exceptionDetails.text);
  if(reply.method==='Log.entryAdded' && reply.params.entry.level==='error' && reply.params.entry.source==='security') runtimeErrors.push(reply.params.entry.text);
  const match=active.get(reply.id);if(!match)continue;
@@ -241,6 +262,12 @@ try{
   assert.equal(await evaluate('Boolean(document.querySelector("svg.timeline-chart"))'),true);
   assert.ok(await evaluate('document.querySelectorAll("svg.timeline-chart radialGradient").length'));
   assert.equal(await evaluate('document.querySelector(".timeline-chart").getBoundingClientRect().bottom < document.querySelector(".timeline-list").getBoundingClientRect().top'), true);
+  assert.equal(await evaluate('document.querySelectorAll(".timeline-disclosure[open]").length'),0);
+  await evaluate('document.querySelector(".timeline-event circle").dispatchEvent(new MouseEvent("click",{bubbles:true}))');
+  assert.equal(await evaluate('document.querySelectorAll(".timeline-disclosure[open]").length'),1);
+  await evaluate('document.querySelector(".timeline-disclosure[open] summary").click()');
+  assert.equal(await evaluate('document.querySelectorAll(".timeline-disclosure[open]").length'),0);
+
   if (process.env.CASELENS_TIMELINE_SCREENSHOT) {
    await evaluate('document.querySelector("svg.timeline-chart").scrollIntoView({block:"center"})');
    const shot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},session);
@@ -337,13 +364,41 @@ try{
   assert.equal(reportCheck.result.value.full,true);
   assert.equal(reportCheck.result.value.targets,true);
   assert.equal(reportCheck.result.value.url,url);
+  const reportEval=async expression=>(await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},reportSession)).result.value;
+  const reportUi=await reportEval(`(() => {
+    const event=document.querySelector('#timeline details'),trigger=document.querySelector('.hit a[aria-label]');
+    const initiallyClosed=!event.open;
+    event.querySelector('summary').click();
+    const opened=event.open;
+    event.querySelector('summary').click();
+    trigger.focus();
+    const tooltip=trigger.closest('.hit').querySelector('.count-preview');
+    return {initiallyClosed,opened,closedAgain:!event.open,tooltip:tooltip.textContent,
+      tooltipVisible:getComputedStyle(tooltip).visibility!=='hidden' && getComputedStyle(tooltip).display!=='none',
+      col:document.querySelector('.heatmap-entity-name').textContent,
+      sourceRegister:!!document.querySelector('#sources')};
+  })()`);
+  assert.equal(reportUi.initiallyClosed,true);
+  assert.equal(reportUi.opened,true);
+  assert.equal(reportUi.closedAgain,true);
+  assert.equal(reportUi.sourceRegister,false);
+  assert.equal(reportUi.tooltipVisible,true);
+  assert.match(reportUi.tooltip,/Alice.*Regional Investigation.*3 shared passage/s);
+  assert.match(reportUi.col,/Alice|Regional Investigation/);
+  await reportEval('document.querySelector(".hit a[aria-label]").click()');
+  await wait(200);
+  assert.equal(await reportEval(`(() => {
+    const t=document.getElementById(location.hash.slice(1));
+    return Boolean(t?.closest('details')?.open);
+  })()`),true,'clicking a count reveals its evidence');
   if (process.env.CASELENS_REPORT_PDF) {
     const styles = await call('Runtime.evaluate',{expression:`(() => ({
       overview:!!document.querySelector('#overview'),
-      sourceCount:document.querySelectorAll('#sources .source-index li').length,
+      hasSourceRegister:!!document.querySelector('#sources'),
+      sharedBlocks:document.querySelectorAll('.print-correlations .shared-passage').length,
       claimClosed:!document.querySelector('#claim-1 details').open
     }))()`,returnByValue:true},reportSession);
-    assert.deepEqual(styles.result.value,{overview:true,sourceCount:1,claimClosed:true});
+    assert.deepEqual(styles.result.value,{overview:true,hasSourceRegister:false,sharedBlocks:3,claimClosed:true});
     const exportedPdf = await call('Page.printToPDF',{
       preferCSSPageSize:true, printBackground:true, generateTaggedPDF:true, generateDocumentOutline:true
     },reportSession);
@@ -363,6 +418,101 @@ try{
   assert.match(completed||await evaluate('document.querySelector("#status").textContent'),/stop=missing-next/);
   assert.ok(await evaluate('captureMeter.some(([max,value])=>max===5 && value>0)'));
   console.log('Native capture progress advanced and same-site pagination ended at the second page');
+  if (process.env.CASELENS_RESEARCH_TEST === '1') {
+   assert.equal(await evaluate('document.querySelector("#public-research").hidden'),false);
+   await evaluate('document.querySelector("[data-research=toggle]").click()');
+   const options = await evaluate(`(() => ({
+     open:!document.querySelector('[data-research=options]').hidden,
+     canStart:!document.querySelector('[data-research=start]').disabled,
+     tools:[...document.querySelectorAll('input[name=research-tool]')].map(el=>el.value)
+   }))()`);
+   assert.deepEqual(options,{open:true,canStart:false,tools:['google','wayback','archive']});
+   assert.equal(await evaluate('document.querySelector("[data-research=automated]").hidden'),false);
+   assert.equal(await evaluate('document.querySelector("[data-auto-research=start]").disabled'),true);
+   assert.match(await evaluate('document.querySelector("[data-auto-research=provider]").textContent'),/synthetic-alternate.*127\.0\.0\.1/);
+
+   // Simulate consent in the synthetic profile; assert the actual panel requests only the two exact hosts.
+   assert.equal(await evaluate(`(() => {
+     window.fixtureIndexGrant=false;
+     window.fixturePermissionRequests=[];
+     chrome.permissions.request = async value => {
+       window.fixturePermissionRequests.push(value);
+       return window.fixtureIndexGrant;
+     };
+     return typeof chrome.permissions.request==='function';
+   })()`),true);
+   const activePages=async()=>(await call('Target.getTargets')).targetInfos.filter(t=>t.type==='page').map(t=>t.targetId).sort();
+   const initialPages=await activePages();
+   await evaluate(`(() => {
+     const question=document.querySelector('[data-auto-research=question]');
+     question.value='When did the fictional port issue its notice?';
+     question.dispatchEvent(new Event('input'));
+     document.querySelector('[data-auto-research=start]').click();
+   })()`);
+   assert.match(await evaluate('document.querySelector("[data-auto-research=status]").textContent'),/Nothing was sent to the model/);
+   assert.equal(autoResearchRequests.length,0);
+   fixtureResponses.set(session,request=>{
+    const u=new URL(request.url);
+    if(request.method!=='OPTIONS')indexCalls.push({url:u.href,headers:request.headers});
+    const data=u.hostname==='en.wikipedia.org'
+      ? {query:{pages:[{ns:0,lastrevid:12345,title:'Fictional Port',extract:wikiQuote}]}}
+      : {results:[{title:'Public notice',abstract:indexQuote,html_url:'https://www.federalregister.gov/documents/2026/12/06/2026-12345/notice'}]};
+    return {body:JSON.stringify(data),contentType:'application/json',
+      headers:[{name:'Access-Control-Allow-Origin',value:'*'},{name:'Access-Control-Allow-Headers',value:'api-user-agent'}]};
+   });
+   await call('Fetch.enable',{patterns:[{urlPattern:'https://en.wikipedia.org/w/api.php*'},{urlPattern:'https://www.federalregister.gov/api/v1/documents.json*'}]},session);
+   await evaluate('window.fixtureIndexGrant=true; document.querySelector("[data-auto-research=start]").click()');
+   for(let i=0;i<60;i++){
+    if(await evaluate('document.querySelector("[data-auto-research=output] blockquote")!==null'))break;
+    await wait(100);
+   }
+   const researchText=await evaluate('document.querySelector("[data-auto-research=output]").textContent');
+   assert.match(researchText,/Date mentioned in excerpt: 2026-12-06/);
+   assert.match(researchText,/older encyclopedia entry/);
+   assert.doesNotMatch(researchText,/1950/);
+   assert.doesNotMatch(researchText,/independently verified event/);
+   assert.ok(autoResearchRequests.length===2 && autoResearchRequests.every(request=>request.model==='synthetic-alternate'));
+   assert.deepEqual(await evaluate('window.fixturePermissionRequests'),[
+    {origins:['https://en.wikipedia.org/*','https://www.federalregister.gov/*']},
+    {origins:['https://en.wikipedia.org/*','https://www.federalregister.gov/*']},
+   ]);
+   assert.equal(indexCalls.length,2);
+   assert.ok(indexCalls.every(call=>!Object.keys(call.headers).some(key=>/^(authorization|cookie)$/i.test(key))));
+   assert.deepEqual(await activePages(),initialPages,'no visible search tab was created');
+   assert.match(await evaluate('document.querySelector(".data-provenance").textContent'),/1 saved analyses/);
+   await call('Fetch.disable',{},session);
+   fixtureResponses.delete(session);
+   console.log('No-companion research denied without requests, used two fixed indexes and selected model after consent, and rejected unsupported date.');
+   const countBefore = data.length;
+   fixtureResponses.set(page.sessionId,html);
+   await call('Fetch.enable',{patterns:[{urlPattern:'https://caselens-fixture.example.org/*'}]},page.sessionId);
+   const navigation = await call('Page.navigate',{url:'https://caselens-fixture.example.org/source'},page.sessionId);
+   assert.ok(!navigation.errorText,navigation.errorText);
+   await wait(300);
+   assert.equal((await call('Runtime.evaluate',{expression:'document.querySelector("h1")?.textContent',returnByValue:true},page.sessionId)).result.value,'Case chronology');
+   try { await call('Extensions.triggerAction',{id,targetId:target.targetId}); }
+   catch(e) { console.log('Native research toolbar trigger:',e.message); }
+   await wait(200);
+   await evaluate('document.querySelector("[data-research=review]").click()');
+   for(let i=0;i<50;i++){
+    if(await evaluate('!document.querySelector("[data-research=candidate]").hidden'))break;
+    await wait(100);
+   }
+   assert.equal(await evaluate('document.querySelector("[data-research=candidate]").hidden'),false,await evaluate('document.querySelector("#status").textContent + " " + document.querySelector("#extraction-preview").textContent'));
+   assert.ok(data.length>countBefore);
+   assert.match(await evaluate('document.querySelector(".data-provenance").textContent'),/1 saved analyses/);
+   assert.match(await evaluate('document.querySelector("[data-research=candidate-body]").textContent'),/End of shared source passage 2/);
+   await evaluate('document.querySelector("[data-research=save]").click()');
+   for(let i=0;i<30;i++){
+    if(await evaluate('document.querySelector(".data-provenance").textContent.includes("2 saved analyses")'))break;
+    await wait(100);
+   }
+   assert.match(await evaluate('document.querySelector(".data-provenance").textContent'),/2 saved analyses/);
+   await call('Fetch.disable',{},page.sessionId);
+   fixtureResponses.delete(page.sessionId);
+   console.log('Public source review called only the fixture model, staged evidence, and saved only on explicit click.');
+  }
+
   await evaluate('document.querySelector("#clear-case").click()');
   for(let i=0;i<40;i++){
    if(await evaluate('document.querySelector("#status").textContent.startsWith("Case cleared")'))break;

@@ -387,3 +387,29 @@ button:disabled { color: #93a1b0; cursor: not-allowed; opacity: .7; }
 .finding-source { margin: 6px 0 0; }
 .finding-source a { color: #a8d2ff; }
 .export-raw:not([hidden]) { margin: 0; }
+
+/* Keep dates and event titles visible without expanding every quote. */
+.timeline-disclosure summary { cursor: pointer; }
+.timeline-disclosure summary .finding-meta,
+.timeline-disclosure summary .finding-summary { display: block; }
+.timeline-disclosure summary .finding-meta { margin-top: 3px; }
+.timeline-disclosure[open] summary { margin-bottom: 6px; }
+
+.public-research { margin-top: 10px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; }
+.public-research p { margin: 7px 0; }
+.public-research form > label { display: block; margin-top: 7px; }
+.research-tools { padding: 5px 0; border: 0; min-width: 0; }
+.research-tools label { display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer; }
+.research-tools input { width: auto; min-height: 0; accent-color: var(--mint); }
+.research-review-controls { margin-top: 10px; }
+.research-candidates { max-height: min(40vh, 410px); overflow: auto; padding: 0 4px; }
+.research-source-url { overflow-wrap: anywhere; color: var(--muted); font-size: 12px; }
+.research-finding { padding: 8px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.research-finding blockquote { margin: 5px 0; padding-left: 9px; border-left: 2px solid var(--mint); }
+.public-research [data-research="notice"]:empty { display: none; }
+
+.auto-research { margin:10px 0; padding:10px; border:1px solid var(--line); border-radius:8px; }
+.auto-research summary { cursor:pointer; font-weight:700; margin-bottom:8px; }
+.auto-research label { display:block; margin:8px 0; }
+.auto-research [data-auto-research=output] { max-height:65vh; overflow:auto; }
+.auto-research-answer { white-space:pre-wrap; overflow-wrap:anywhere; }

@@ -1,4 +1,4 @@
-# CaseLens v0.1.16 manual Chrome dogfood
+# CaseLens v0.1.20 manual Chrome dogfood
 
 **Owner: project maintainer. Status: NOT RUN.** Atlas prepared these instructions only; no browser session or tag is authorized by this document. Use public, non-sensitive pages. Do not put keys/tokens in screenshots or bug logs. A failed step is a finding, not permission to change source code during this docs task.
 
@@ -73,9 +73,16 @@ Run log: date/time ___; Chrome/OS ___; commit ___; extension ID ___; provider/mo
 
 - [ ] Send findings to Atlas, resolve all confirmed P1s and repeat affected checks.
 - [ ] Confirm automated suites still pass and the standing pre-tag full-diff audit requirement (Claude deep + a second coding agent, merged findings/fixes/counts) is satisfied or explicitly escalated.
-- [ ] Only after Sezgin's dogfood sign-off with no outstanding P1s may a separate authorized step create `v0.1.16`. **Do not tag as part of this documentation task.**
+- [ ] Only after Sezgin's dogfood sign-off with no outstanding P1s may a separate authorized step create `v0.1.20`. **Do not tag as part of this documentation task.**
 
 
 ## Isolated native Chrome smoke test
 
 Run `npm run build` then `node scripts/chrome-smoke.mjs` (set `CASELENS_DELAY_MS=123000` to check a response taking more than two minutes) on macOS with current Chrome (or set `CHROME_BINARY`). The script installs the runtime in a fresh temporary test profile using DevTools' extension testing API. It runs a synthetic loopback page and mock local model, then checks the toolbar, side panel and one-click initiation, evidence saving, HTML download, two-page capture progress, and clearing the test case. It does not use your regular Chrome profile or contact an AI model service. Test files and the synthetic HTML report can be inspected in the temporary directory printed by the script. This is not provider acceptance testing or Chrome Web Store approval.
+
+## Optional AI research (0.1.21)
+
+- Use a fresh Chrome profile or remove previously granted research access. With a saved event or claim, choose Research with AI, check the public question, then deny the site's first-use access prompt. Confirm no search or model call starts.
+- Start again and grant access. Use a public historical event and an approved model or fixture; the provider may charge for live testing. Do not run the companion for a hosted or directly connected local model.
+- Confirm the same model writes queries and ranks evidence, no visible tab opens, and the saved case is unchanged. Check that excerpts remain exact, dates only appear when supported by the quoted text, and publication dates are not substituted for event dates.
+- Test no results, a single reachable index, a refused permission, a provider change and Cancel. Manual link opening must happen only when explicitly clicked.

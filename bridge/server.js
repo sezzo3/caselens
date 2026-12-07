@@ -1,3 +1,4 @@
+import { readResearchPages, researchAvailable, searchPublicIndex, searchIndexes } from './research.js';
 import http from 'node:http';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { chmod, open, readFile } from 'node:fs/promises';
@@ -156,6 +157,9 @@ export async function createBridgeServer(options = {}) {
         let result;
         switch (msg.method) {
           case 'ping': result = { ok: true }; break;
+          case 'research/status': result = {available:await researchAvailable(),indexes:searchIndexes().names}; break;
+          case 'research/search': result = await searchPublicIndex(params.queries, {signal:state.controller.signal}); break;
+          case 'research/read-public': result = await readResearchPages(params.urls, {signal:state.controller.signal}); break;
           case 'tools/list': result = { tools: await mcp.listTools({ signal: state.controller.signal }) }; break;
           case 'tools/call': result = await mcp.callTool(params, { signal: state.controller.signal }); break;
           case 'mcp/servers/list': result = { servers: [...mcp.clients.keys()] }; break;

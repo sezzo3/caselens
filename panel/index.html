@@ -39,6 +39,48 @@
           <progress id="capture-progress" aria-label="Capture progress" max="5" value="0" hidden></progress>
         </div>
       </section>
+      <section class="public-research" id="public-research" aria-label="Optional public source research" hidden>
+        <button class="quiet-button" type="button" data-research="toggle" aria-expanded="false" aria-controls="public-research-options">Search public sources</button>
+        <details class="auto-research" data-research="automated" open hidden>
+          <summary>Research with AI</summary>
+          <label>What to investigate <select data-auto-research="gap"><option value="">Choose an event or claim</option></select></label>
+          <label>Question to send <input data-auto-research="question" maxlength="600" type="text" autocomplete="off"></label>
+          <p class="data-note" data-auto-research="provider">Checking the configured model…</p>
+          <p class="data-note">Your selected model writes queries and selects relevant excerpts from English Wikipedia and the U.S. Federal Register. This searches two limited indexes, not the whole web, and does not independently verify the original reporting. No companion or visible search tabs are needed. Research does not update your case.</p>
+          <button type="button" class="primary-button" data-auto-research="start" disabled>Start AI research</button>
+          <button type="button" data-auto-research="cancel" hidden>Cancel research</button>
+          <p role="status" data-auto-research="status"></p>
+          <div data-auto-research="output"></div>
+        </details>
+        <form id="public-research-options" data-research="options" novalidate hidden>
+          <p>Manual source tools. These open a tab only if you use their separate button.</p>
+          <fieldset class="research-tools">
+            <legend>Choose a search tool</legend>
+            <label><input type="radio" name="research-tool" value="google"> <span>Open Google manually</span></label>
+            <label><input type="radio" name="research-tool" value="wayback"> <span>Wayback Machine</span></label>
+            <label><input type="radio" name="research-tool" value="archive"> <span>archive.ph</span></label>
+          </fieldset>
+          <label for="public-research-input" data-research="label">Search terms or public page URL</label>
+          <input id="public-research-input" data-research="input" type="text" autocomplete="off" aria-describedby="public-search-destination public-search-privacy" disabled>
+          <p id="public-search-destination" class="data-note" data-research="destination"></p>
+          <p id="public-search-privacy" class="data-note">Use public information only. Archive capture dates are not event dates.</p>
+          <button type="submit" data-research="start" disabled>Open selected site manually</button>
+          <div class="research-review-controls">
+            <button type="button" data-research="review" aria-describedby="analysis-data-note research-review-note">Review this source</button>
+            <p class="data-note" id="research-review-note">Open a public result page and grant CaseLens tab access with its toolbar icon if needed. Review sends that page to your configured model and may incur charges. It does not save it.</p>
+          </div>
+          <p role="status" data-research="notice"></p>
+          <section data-research="candidate" aria-label="Unsaved public source findings" hidden>
+            <h2>Review before saving</h2>
+            <p>Save adds this source's findings to this case. It does not replace existing event dates.</p>
+            <div class="research-candidates" data-research="candidate-body"></div>
+            <div class="button-row">
+              <button type="button" class="primary-button" data-research="save">Save to case</button>
+              <button type="button" data-research="discard">Discard</button>
+            </div>
+          </section>
+        </form>
+      </section>
       <details class="advanced-tools">
         <summary>Capture &amp; case tools</summary>
         <div class="advanced-content">

@@ -22,3 +22,5 @@ These are the fixed API endpoints for the built-in AI provider choices and the o
 
 ## optional_host_permissions (https://*/*)
 Supports a user-entered HTTPS OpenAI-compatible endpoint. CaseLens requests only the HTTPS origin in the endpoint the user tests or saves, not a blanket grant, and revokes the previous optional origin when it is no longer selected. The app sends requests only to the configured scheme, host, port and API path. Plain HTTP is limited to the built-in loopback hosts for local models and the optional local companion.
+
+For optional **Start AI research**, CaseLens requests access only to English Wikipedia and the U.S. Federal Register. It requests access only when the user starts the feature, reads the two public index APIs, and sends the selected AI model the public question and returned excerpts. No model credential is sent to an index, and no arbitrary result page is loaded in the background.

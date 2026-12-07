@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.1.21 — development candidate
+
+- Run optional public-source research from the extension itself using English Wikipedia and U.S. Federal Register indexed passages. Keep the selected model for query planning and evidence comparison; no research companion, new search key, visible tabs or automatic case edits.
+
+## v0.1.20 — development candidate
+
+- Use the chosen model provider for query writing and synthesis, with separate public search and independently checked quotes in headless Chromium. No built-in provider web-search tool is required.
+
+## v0.1.19 — development candidate
+
+- Add opt-in AI research from case events and claims. Web search returns cited suggestions in the panel; the paired companion checks original source pages in headless Chromium without opening a visible tab.
+
+## v0.1.18 — development build
+
+- Reject unsafe public-source lookups before navigation. Omit unsupported URL fields from exported HTML and JSON while retaining common public document identifiers.
+
+## v0.1.17 — development build
+
+- Add optional browser-based public source research after analysis, with a separate Start step and explicit local review before saving a follow-up source.
+- Make timeline entries collapsible and clarify how to date events described in relative terms without guessing.
+- Label exported co-mention columns, preview the meaning of counts, and group printed Correlations by shared passage. Keep direct evidence source links without a separate source register.
+
 ## v0.1.16 — development build
 
 - Structure the HTML case report with a case overview and linked source register. Chrome print output uses A4, expands saved evidence and replaces the wide heatmap with a compact pair index and deduplicated evidence.
