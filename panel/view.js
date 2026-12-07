@@ -223,10 +223,21 @@ export function createChartView(container, options = {}) {
     },
   };
 }
-export function renderFailure(host, failure, openOptions) {
+export function renderFailure(host, failure, openOptions, retryFocused) {
   const doc = host.ownerDocument;
   host.replaceChildren(textElement(doc, 'p', 'error-state', failure.error || 'Analysis failed.'));
-  if (/Set your LLM key in options/i.test(failure.error || '')) {
+  if (failure.code === 'PROVIDER_TIMEOUT') {
+    host.append(textElement(doc, 'p', 'muted', retryFocused
+      ? 'Try a smaller sample of the same page, or select a faster model in Provider options.'
+      : 'Try a faster model in Provider options. The provider may still count the timed-out request.'));
+    if (retryFocused) {
+      const retry = textElement(doc, 'button', '', 'Retry with smaller sample');
+      retry.type = 'button';
+      retry.addEventListener('click', retryFocused, {once:true});
+      host.append(retry);
+    }
+  }
+  if (failure.code === 'PROVIDER_TIMEOUT' || /Set your LLM key in options/i.test(failure.error || '')) {
     const button = textElement(doc, 'button', '', 'Open provider options');
     button.type = 'button'; button.addEventListener('click', openOptions); host.append(button);
   }

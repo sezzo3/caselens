@@ -334,3 +334,28 @@ test('oversized table rows retain selected cells and disclose the omitted remain
   assert.ok([...batch.refs.values()].every(({block_id,quote})=>input.some(e=>e.id===block_id && e.text===quote)));
   assert.match(buildAnalysisPrompt(batch.text,{},batch).user,/of 100 captured passages were provided/);
 });
+
+test('provider timeout is distinct and does not silently retry the request', async () => {
+  const calls = [];
+  await assert.rejects(analyse('Alice met Bob', extraction(), settings(), {
+    fetchImpl: fetchScript([new DOMException('Timed out', 'TimeoutError')], calls),
+  }), {code:'PROVIDER_TIMEOUT'});
+  assert.equal(calls.length, 1);
+});
+
+test('a focused retry samples less source text and leaves tool output out', async () => {
+  const meta = extraction();
+  for (let i=1;i<=150;i++) meta.blocks.push({id:'b'+i,text: `Entry ${i} `+'notes from the meeting '.repeat(12)});
+  meta.toolContext = 'omit-this-tool-output';
+  const calls = [], coverage = [];
+  for (const focused of [false,true]) {
+    await analyse(meta.blocks[0].text, meta, settings(), {
+      focused, onCoverage: value=>coverage.push(value),
+      fetchImpl: fetchScript([jsonResponse()], calls),
+    });
+  }
+  assert.ok(coverage[1].selected < coverage[0].selected);
+  assert.equal(coverage[1].total, coverage[0].total);
+  assert.doesNotMatch(calls[1].body.messages[1].content,/omit-this-tool-output/);
+  assert.match(calls[1].body.messages[0].content,/Focused retry/);
+});

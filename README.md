@@ -2,7 +2,7 @@
 
 CaseLens is a Manifest V3 Chrome extension for OSINT and case-tracking page analysis. It extracts readable page text, tables and repeated records on demand, sends bounded context to a provider you choose, validates the response, and displays entities, relationships, events and claims. Findings are model assertions, not verified facts: check the evidence against the original page.
 
-This is the v0.1.3 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
+This is the v0.1.4 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
 
 ## Install (load unpacked)
 
@@ -111,7 +111,7 @@ To rotate a token, run `node bridge/server.js --rotate` in another terminal, the
 - Capture-to-analysis integration remains incomplete: Analyse re-extracts the active page, not the optional capture result. Analyses do accumulate in the selected case. Automated panel/DOM tests do not replace end-to-end Chrome acceptance.
 - Packaged PDF.js extracts text-layer PDFs, up to 100 pages plus the character cap. Scanned PDFs report `no-text-layer-ocr-not-supported`; no OCR. Direct PDF URLs and explicit PDF embeds are routed; a response served from an unrecognizable URL may not be detected.
 - `file:` access needs **Allow access to file URLs** on the extension card. Browser-internal pages and Chrome Web Store pages cannot be analysed.
-- Missing/wrong keys, local-server failures and malformed model responses surface errors. JSON repair is bounded; a failed repair can expose raw output in a collapsed text-only section while retaining extraction for inspection.
+- Missing/wrong keys, local-server failures and malformed model responses surface errors. If a model times out, choose a faster model or use **Retry with smaller sample**, a new request that covers fewer source passages. No timeout automatically resends the page. JSON repair is bounded; a failed repair can expose raw output in a collapsed text-only section while retaining extraction for inspection.
 - SSH requires the running bridge and remote AI server. Model availability, provider billing and network connectivity remain external dependencies.
 - No Chrome Web Store distribution yet. Manual acceptance and remaining release checks must precede a release tag.
 

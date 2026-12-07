@@ -118,10 +118,13 @@ async function extractActiveTab() {
   }
 }
 
-async function prepareAnalysis(toolContext) {
+async function prepareAnalysis(toolContext, retryFor) {
   await ensureStorageRoom(chrome.storage.local);
   if (toolContext !== undefined && (typeof toolContext !== 'string' || toolContext.length > 262144)) throw new Error('Invalid tool context');
   const [before] = await chrome.tabs.query({active:true,currentWindow:true});
+  if (retryFor && (before?.id !== retryFor.tabId || before?.url !== retryFor.url)) {
+    throw new Error('Return to the original page before trying a focused retry.');
+  }
   const captured = await extractActiveTab();
   if(!validateExtraction(captured))throw new Error('The page could not be represented within CaseLens’s extraction limits. No page data was sent.');
   const extraction = withStructuredEvidence(captured);
@@ -130,21 +133,21 @@ async function prepareAnalysis(toolContext) {
   const settings = await analysisSettings();
   if (['llmgate','openai','anthropic','openrouter'].includes(settings.provider || 'llmgate') && !settings.apiKey) throw new Error('Set your LLM key in options');
   extraction.originTag = {tabId:after.id,url:after.url,origin:new URL(after.url).origin};
-  return analysisGate.prepare(extraction,settings,after,toolContext);
+  return analysisGate.prepare(extraction,settings,after,toolContext,Boolean(retryFor));
 }
 
 async function analyseActiveTab(message) {
   const settings = await analysisSettings();
   const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
-  const {extraction,toolContext} = analysisGate.consume(message.id,message,settings,tab);
+  const {extraction,toolContext,focused} = analysisGate.consume(message.id,message,settings,tab);
   if (toolContext !== undefined && (typeof toolContext !== 'string' || toolContext.length > 262144)) throw new Error('Invalid tool context');
   if (settings.provider === 'ssh' && (!tunnelPort || bridge.status !== 'connected')) throw new Error('SSH tunnel not connected — is the bridge running?');
   let modelAnalysis, coverage, discardedFindings = 0;
   try { modelAnalysis = await analyse(extraction.text, { ...extraction, toolContext }, {
     ...settings, tunnelPort, provider: settings.provider || 'llmgate',
-  }, { onPartial: count => { discardedFindings = count; }, onCoverage: value => { coverage = value; } }); } catch (error) { error.extraction = extraction; throw error; }
+  }, { focused, onPartial: count => { discardedFindings = count; }, onCoverage: value => { coverage = value; } }); } catch (error) { error.extraction = extraction; throw error; }
   // Model assertions can never supply page_facts; only extractor metadata is used.
-  return { extraction, discardedFindings, coverage, analysis: { ...modelAnalysis, page_facts: buildPageFacts(extraction) } };
+  return { extraction, discardedFindings, coverage, focused, analysis: { ...modelAnalysis, page_facts: buildPageFacts(extraction) } };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -184,8 +187,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.type === 'PREPARE_ANALYSIS' || message?.type === 'ANALYSE_ACTIVE_TAB') {
-    (message.type === 'PREPARE_ANALYSIS' ? prepareAnalysis(message.toolContext) : analyseActiveTab(message)).then((result) => sendResponse({ ok: true, result }))
-      .catch((error) => sendResponse({ ok: false, error: error.message, rawOutput: error.rawOutput, extraction: error.extraction }));
+    (message.type === 'PREPARE_ANALYSIS' ? prepareAnalysis(message.toolContext, message.retryFor) : analyseActiveTab(message)).then((result) => sendResponse({ ok: true, result }))
+      .catch((error) => sendResponse({ ok: false, error: error.message, code: error.code, rawOutput: error.rawOutput, extraction: error.extraction }));
     return true;
   }
   if (message?.type === 'START_CAPTURE') {

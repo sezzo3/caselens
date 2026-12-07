@@ -1,4 +1,4 @@
-# CaseLens 0.1.3 — replacement Chrome Web Store fields
+# CaseLens 0.1.4 — replacement Chrome Web Store fields
 
 Single purpose: CaseLens helps users make evidence-linked case reports from pages they choose to analyse. It extracts readable content from the active tab on demand, sends a bounded excerpt and relevant page details to the AI provider chosen by the user, then validates and displays entities, timelines, claims and co-mentions.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.4 — development build
+
+- Provider timeouts now have a distinct message and an opt-in focused retry that uses a smaller selection of evidence from the same page. No automatic resend on timeout.
+
 ## v0.1.3 — development build
 
 - Replaced the full D3 bundle with only the packaged chart modules CaseLens uses. The new bundle excludes the unused CSV/TSV parser and dynamic code generation.

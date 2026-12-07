@@ -91,17 +91,21 @@ export function buildPageFacts(extraction) {
 }
 
 /** Analyse captured text with deliberate user settings; no tools are exposed. */
-export async function analyse(text, meta, settings, { fetchImpl, onPartial, onCoverage } = {}) {
+export async function analyse(text, meta, settings, { fetchImpl, onPartial, onCoverage, focused = false } = {}) {
   const provider = resolveProvider(settings.provider, settings);
   if (HOSTED.has(settings.provider) && !settings.apiKey) {
     throw new Error('Set your LLM key in options');
   }
   const model = settings.model || provider.defaultModel;
   if (!model) throw new Error('A model is required');
-  const passages = sourcePassages(meta?.blocks);
+  const passages = sourcePassages(meta?.blocks, focused ? 6000 : 18000);
   onCoverage?.({selected: passages.selected, total: passages.total});
   const evidence = {extraction: { ...meta, blocks: meta?.blocks || [] }};
-  const prompt = buildAnalysisPrompt(passages.text, promptMetadata(meta), {selected:passages.selected, total:passages.total, truncated:meta?.truncated});
+  const metadata = promptMetadata(meta);
+  const prompt = buildAnalysisPrompt(passages.text,
+    focused ? { url:metadata.url, title:metadata.title, sourceType:metadata.sourceType } : metadata,
+    {selected:passages.selected, total:passages.total, truncated:meta?.truncated});
+  if (focused) prompt.system += '\nFocused retry: prioritise the most material findings from the supplied sample. Return at most 24 findings across all four arrays; do not add filler.';
   const initialMessages = [
     { role: 'system', content: prompt.system },
     { role: 'user', content: prompt.user },
@@ -119,7 +123,7 @@ export async function analyse(text, meta, settings, { fetchImpl, onPartial, onCo
         });
       } catch (error) {
         if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
-          throw new Error('The model provider did not respond in time. No analysis was saved.', {cause:error});
+          throw Object.assign(new Error('The selected model did not finish within 25 seconds. No analysis was saved.', {cause:error}), {code:'PROVIDER_TIMEOUT'});
         }
         lastError = error;
         if (!isNetworkError(error) || attempt === 2) break;

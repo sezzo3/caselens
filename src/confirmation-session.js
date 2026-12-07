@@ -3,11 +3,11 @@ import { resolveProvider, resolveProviderEndpoint } from './providers.js';
 /** SW-owned single-use approvals: no page or model can choose network destinations. */
 export class AnalysisGate {
   constructor(now = Date.now, ttlMs = 120000) { this.now = now; this.ttlMs=ttlMs; this.pending = new Map(); this.session = {seenProviders:[], rememberedProviders:[]}; }
-  prepare(extraction, settings, tab, toolContext) {
+  prepare(extraction, settings, tab, toolContext, focused = false) {
     this.clear();
     const provider = settings.provider || 'llmgate';
     const resolved = resolveProvider(provider, settings);
-    const chars = extraction.text.length + (toolContext?.length || 0) + JSON.stringify(extraction).length;
+    const chars = focused ? 8500 + (toolContext?.length || 0) : extraction.text.length + (toolContext?.length || 0) + JSON.stringify(extraction).length;
     const action = {type:'analysis', provider, model:settings.model || resolved.defaultModel, chars,
       host:new URL(resolveProviderEndpoint(resolved.baseUrl, resolved.api)).host};
     action.cost = ['local','ssh'].includes(provider) ? 0 : estimateCost(chars, action.model);
@@ -15,7 +15,7 @@ export class AnalysisGate {
     const id = crypto.randomUUID();
     const timer=setTimeout(()=>this.pending.delete(id),this.ttlMs);
     timer.unref?.();
-    this.pending.set(id,{extraction,settings:structuredClone(settings),tab:{id:tab.id,windowId:tab.windowId,url:tab.url},toolContext,expires:this.now()+this.ttlMs,required,timer});
+    this.pending.set(id,{extraction,settings:structuredClone(settings),tab:{id:tab.id,windowId:tab.windowId,url:tab.url},toolContext,focused,expires:this.now()+this.ttlMs,required,timer});
     return {...action,id,required};
   }
   consume(id, approval, settings, tab) {

@@ -72,7 +72,7 @@ async function renderAnalysis(result) {
   finally { document.querySelector('#clear-case').disabled = false; }
   const state = result.discardedFindings > 0
     ? `Partial analysis (${result.discardedFindings} findings omitted because they failed validation)`
-    : 'Analysis complete';
+    : result.focused ? 'Focused analysis complete (smaller source sample)' : 'Analysis complete';
   const coverage = result.coverage && result.coverage.selected < result.coverage.total
     ? ` Reviewed ${result.coverage.selected} of ${result.coverage.total} captured passages (input limit).` : '';
   status.textContent = `${state}: ${result.analysis.entities.length} entities, ${result.analysis.events.length} events, ${result.analysis.claims.length} claims.${coverage} ${summary(result.extraction)}`;
@@ -101,15 +101,16 @@ function renderExtraction(result) {
 }
 
 let analysisGeneration = 0;
-analyse.addEventListener('click', async () => {
+async function runAnalysis(retryFor) {
+  if (analyse.disabled) return;
   const generation = ++analysisGeneration;
   analyse.disabled = true;
   caseSelector.disabled = newCase.disabled = true;
   preview.hidden = true;
   previewContent.textContent = '';
-  status.textContent = 'Analysing active tab…';
+  status.textContent = retryFor ? 'Analysing a smaller sample…' : 'Analysing active tab…';
   try {
-    const prepared = await chrome.runtime.sendMessage({ type: 'PREPARE_ANALYSIS', toolContext: bridgeView.takeContext() });
+    const prepared = await chrome.runtime.sendMessage({ type: 'PREPARE_ANALYSIS', ...(retryFor ? {retryFor} : {toolContext:bridgeView.takeContext()}) });
     if (generation !== analysisGeneration) return;
     if (!prepared?.ok) { renderFailure(previewContent,prepared || {error:'Could not prepare analysis'},()=>chrome.runtime.openOptionsPage()); preview.hidden=false; preview.open=true; status.textContent='Analysis could not start.'; return; }
     const approval = prepared.result.required ? await confirmation.ask(prepared.result) : {allowed:true,remember:false};
@@ -117,7 +118,16 @@ analyse.addEventListener('click', async () => {
     const response = await chrome.runtime.sendMessage({ type:'ANALYSE_ACTIVE_TAB', id:prepared.result.id, ...approval });
     if (generation !== analysisGeneration) return;
     if (!approval.allowed) { status.textContent='Analysis cancelled. No page data sent.'; return; }
-    if (!response?.ok) { renderFailure(previewContent, response || {error:'Unknown error'}, () => chrome.runtime.openOptionsPage()); preview.hidden = false; status.textContent = 'Analysis could not complete.'; return; }
+    if (!response?.ok) {
+      const timeout = response?.code === 'PROVIDER_TIMEOUT';
+      const origin = response?.extraction?.originTag;
+      renderFailure(previewContent, response || {error:'Unknown error'}, () => chrome.runtime.openOptionsPage(),
+        !retryFor && timeout && origin ? () => runAnalysis(origin) : null);
+      preview.hidden = false;
+      preview.open = true;
+      status.textContent = timeout ? 'Model request timed out.' : 'Analysis could not complete.';
+      return;
+    }
     if (response.result.analysis) await renderAnalysis(response.result);
     else renderExtraction(response.result);
   } catch (error) {
@@ -129,7 +139,8 @@ analyse.addEventListener('click', async () => {
       caseSelector.disabled = newCase.disabled = false;
     }
   }
-});
+}
+analyse.addEventListener('click', () => runAnalysis());
 
 document.querySelector('#options-button').addEventListener('click', () => chrome.runtime.openOptionsPage());
 
