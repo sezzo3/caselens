@@ -17,7 +17,7 @@ const delayMs=Number(process.env.CASELENS_DELAY_MS || (process.env.CASELENS_SLOW
 const catalogs=[];
 const useBatches=process.env.CASELENS_BATCH_TEST === '1';
 const mid=useBatches?Array.from({length:170},(_,i)=>`<p>Entry ${i}: ${'the local records show a distinct synthetic inspection report for this scheduled hearing '.repeat(3)}</p>`).join('')+'<p>The final synthetic hearing concluded at the tail marker.</p>':'';
-const html='<html><body><main><h1>Case chronology</h1>'+Array.from({length:5},(_,i)=>'<div><p>Alice <strong>met Bob '+i+'</strong> in April. The hearing notes were available to the committee.</p></div>').join('')+mid+'<table><tr><th>Date</th><th>Action</th></tr><tr><td>30 January 2026</td><td>Records released</td></tr></table></main></body></html>';
+const html='<html><body><main><h1>Case chronology</h1>'+Array.from({length:5},(_,i)=>'<div><p>Alice <strong>met Bob '+i+'</strong> in April; the hearing notes were available to the committee'+(i<3?'; '+Array.from({length:3},(_,n)=>'Public record '+(n+1)+' included findings and background notes for the investigators').join('; ')+'; End of shared source passage '+i+'.':'.')+'</p></div>').join('')+mid+'<table><tr><th>Date</th><th>Action</th></tr><tr><td>30 January 2026</td><td>Records released</td></tr></table></main></body></html>';
 const server=createServer((req,res)=>{
  if(req.url==='/v1/models'){
   catalogs.push({method:req.method,authorization:req.headers.authorization});
@@ -36,7 +36,8 @@ const server=createServer((req,res)=>{
     return;
    }
    const ref=intro.ref;
-   const entity={id:'e1',name:'Alice',type:'person',aliases:[],confidence:0.9,mentions:1,evidence_spans:[{ref}]};
+   const sharedEvidence = passages.filter(x=>/Alice met Bob [0-2] in April/.test(x.text)).map(x=>({ref:x.ref}));
+   const entity={id:'e1',name:'Alice',type:'person',aliases:[],confidence:0.9,mentions:1,evidence_spans:sharedEvidence};
    const extra = Array.from({length:13},(_,i)=>({...entity,id:'e'+(i+2),type:'org',
     name:i===0?'Regional Investigation and Oversight Committee for Public Records':`Synthetic Evidence Office ${i}`}));
    const events=Array.from({length:3},(_,i)=>({id:'v'+i,date:`2026-01-${20+i}`,date_precision:'day',confidence:0.9,entities:['e1'],
@@ -185,6 +186,47 @@ try{
   assert.equal(heat.fits,true,JSON.stringify(heat));
   assert.match(heat.intact,/Regional Investigation and Oversight Committee/);
   assert.ok(heat.scrollWidth>heat.width && heat.rowMove<2,JSON.stringify(heat));
+  const triggerPoint = await evaluate(`(() => {
+    const trigger = document.querySelector('[data-pair="e1:e2"] .heatmap-trigger') || document.querySelector('.heatmap-trigger');
+    trigger.scrollIntoView({block:'center',inline:'center'});
+    const rect = trigger.getBoundingClientRect();
+    return {x:rect.x+rect.width/2, y:rect.y+rect.height/2, label:trigger.getAttribute('aria-label')};
+  })()`);
+  const {x,y,label} = triggerPoint;
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',x,y},session);
+  assert.equal(await evaluate('document.querySelector(".heatmap-reader").open'),false,'hover must not replace evidence');
+  await call('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1},session);
+  await call('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1},session);
+  assert.equal(await evaluate('document.querySelector(".heatmap-reader").open'),true);
+  await evaluate('document.querySelector(".heatmap-reader").style.maxHeight = "320px"'); // Exercise a compact viewport.
+  const selected = await evaluate('document.querySelector("#heatmap-reader-title").textContent');
+  const reader = await evaluate(`(() => {
+    const r=document.querySelector('.heatmap-reader-passages'), b=r.getBoundingClientRect();
+    return {x:b.x+b.width/2,y:b.y+b.height/2,overflow:r.scrollHeight>r.clientHeight,text:r.textContent};
+  })()`);
+  assert.ok(reader.overflow,JSON.stringify(reader));
+  assert.match(reader.text,/End of shared source passage 2/);
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:5,y:5},session);
+  assert.equal(await evaluate('document.querySelector("#heatmap-reader-title").textContent'),selected);
+  await call('Input.dispatchMouseEvent',{type:'mouseWheel',x:reader.x,y:reader.y,deltaX:0,deltaY:5000},session);
+  await wait(200);
+  assert.ok(await evaluate(`(() => {
+    const r=document.querySelector('.heatmap-reader-passages');
+    return r.scrollTop>0 && r.scrollTop+r.clientHeight>=r.scrollHeight-2;
+  })()`),'real wheel event reaches the bottom');
+  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27},session);
+  await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27},session);
+  await wait(100);
+  assert.equal(await evaluate('document.querySelector(".heatmap-reader").open'),false);
+  assert.equal(await evaluate('document.activeElement.getAttribute("aria-label")'),label,'focus returns to the activated count');
+  await call('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r',unmodifiedText:'\r'},session);
+  await call('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13},session);
+  assert.equal(await evaluate('document.querySelector(".heatmap-reader").open'),true);
+  assert.equal(await evaluate('document.querySelector(".heatmap-reader-passages").scrollTop'),0);
+  await evaluate('document.querySelector(".heatmap-reader-close").click()');
+  assert.equal(await evaluate('document.querySelector(".heatmap-reader").open'),false);
+  console.log('Correlations evidence stays open, scrolls to the end, and restores focus on close.');
+
   if(process.env.CASELENS_HEATMAP_SCREENSHOT) {
    await evaluate(`(() => {const grid=document.querySelector('.heatmap-scroll');grid.scrollLeft=0;grid.scrollIntoView({block:'start'});})()`);
    const screenshot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},session);

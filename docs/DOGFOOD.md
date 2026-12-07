@@ -1,4 +1,4 @@
-# CaseLens v0.1.11 manual Chrome dogfood
+# CaseLens v0.1.12 manual Chrome dogfood
 
 **Owner: project maintainer. Status: NOT RUN.** Atlas prepared these instructions only; no browser session or tag is authorized by this document. Use public, non-sensitive pages. Do not put keys/tokens in screenshots or bug logs. A failed step is a finding, not permission to change source code during this docs task.
 
@@ -12,7 +12,7 @@
 ## 2. Demo with no key
 
 - [ ] Before entering a key, open the panel and click **Try demo**. Confirm the visible **DEMO DATA** label says the fixture is not a live-page analysis.
-- [ ] Visit Entities, Timeline, Claims, Correlations and Raw JSON. Confirm charts render, hover/focus evidence works and switching tabs does not leave a blank/broken panel.
+- [ ] Visit Entities, Timeline, Claims, Correlations and Raw JSON. Confirm charts render and switching tabs does not leave a blank/broken panel. In Correlations, open a highlighted count, move the pointer away, scroll to the end, and close with Escape or Close.
 - [ ] Click Analyse on a readable page without a hosted-provider key. Confirm a useful missing-key/options message, not a pretend live result. Demo data must remain clearly distinguished. Click **Back to my case** to leave the demo.
 
 ## 3. Real-provider smoke test and the three-page matrix
@@ -73,7 +73,7 @@ Run log: date/time ___; Chrome/OS ___; commit ___; extension ID ___; provider/mo
 
 - [ ] Send findings to Atlas, resolve all confirmed P1s and repeat affected checks.
 - [ ] Confirm automated suites still pass and the standing pre-tag full-diff audit requirement (Claude deep + a second coding agent, merged findings/fixes/counts) is satisfied or explicitly escalated.
-- [ ] Only after Sezgin's dogfood sign-off with no outstanding P1s may a separate authorized step create `v0.1.11`. **Do not tag as part of this documentation task.**
+- [ ] Only after Sezgin's dogfood sign-off with no outstanding P1s may a separate authorized step create `v0.1.12`. **Do not tag as part of this documentation task.**
 
 
 ## Isolated native Chrome smoke test

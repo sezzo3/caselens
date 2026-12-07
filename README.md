@@ -2,7 +2,7 @@
 
 CaseLens is a Manifest V3 Chrome extension for OSINT and case-tracking page analysis. It extracts readable page text, tables and repeated records on demand, sends bounded context to a provider you choose, validates the response, and displays entities, relationships, events and claims. Findings are model assertions, not verified facts: check the evidence against the original page.
 
-This is the v0.1.11 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
+This is the v0.1.12 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
 
 ## Install (load unpacked)
 
@@ -58,7 +58,7 @@ Read the privacy warnings in the actual [options page](src/options.html):
    - **Claims:** stance matrix by maker and subject.
    - **Correlations:** entity co-mentions in shared extraction blocks, not proof of causation.
    - **Raw JSON:** validated analysis as literal text.
-7. Hover or focus marks/cells to inspect evidence quotes. Sparse pages can legitimately produce empty states; schema validation does not establish factual accuracy.
+7. Select a highlighted count in **Correlations** to open the shared passages in a scrollable reader. Close it with **Close** or Escape. In the other charts, hover or focus marks to inspect evidence quotes. Sparse pages can legitimately produce empty states; schema validation does not establish factual accuracy.
 
 ## Cases, export and Clear case
 

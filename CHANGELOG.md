@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.12 — development build
+
+- Correlations opens shared passages in a stable, scrollable reader on click or keyboard activation. Exact excerpts are highlighted in context without repeating the same text.
+
 ## v0.1.11 — development build
 
 - Stance Matrix opens at the top of Claims, with smaller sideways headings, pinned speaker labels and intact stance text.

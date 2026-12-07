@@ -61,12 +61,24 @@ test('heatmap renders co-mention grid and shared-block evidence', (t) => {
   const cell = container.querySelector('[data-pair="e1:e2"]');
   assert.ok(cell);
   assert.equal(cell.textContent, '1');
+  const reader = container.querySelector('.heatmap-reader');
+  reader.showModal = () => { reader.open = true; };
+  reader.close = () => { reader.open = false; };
   hover(window, cell);
-  assert.match(container.querySelector('.chart-tooltip').textContent, /Alice met Bob in January/);
+  assert.ok(!reader.open);
+  cell.querySelector('button').click();
+  assert.equal(reader.open, true);
+  const passages = reader.querySelector('.heatmap-reader-passages');
+  assert.match(passages.textContent, /Alice met Bob in January/);
+  assert.equal(passages.querySelector('blockquote').textContent.match(/Alice met Bob in January/g).length, 1);
+  cell.dispatchEvent(new window.Event('pointerleave'));
+  assert.equal(reader.open, true);
+  reader.querySelector('.heatmap-reader-close').click();
+  assert.equal(reader.open, false);
 });
 
 test('heatmap keeps exact full names in rotated headers, row labels and accessible cells', (t) => {
-  const { container, window } = host();
+  const { container } = host();
   const name = 'Regional Investigation and Oversight Committee';
   t.after(renderHeatmap(container,{
     entities:[{id:'long',name},{id:'b',name:'Public Records Unit'}],
@@ -79,10 +91,10 @@ test('heatmap keeps exact full names in rotated headers, row labels and accessib
   assert.equal(container.querySelector('th.heatmap-row-label[scope="row"]').textContent,name);
   const match = container.querySelector('[data-pair="b:long"]');
   assert.equal(match.textContent,'2');
-  assert.match(match.getAttribute('aria-label'),/Regional Investigation and Oversight Committee/);
+  assert.match(match.querySelector('button').getAttribute('aria-label'),/Regional Investigation and Oversight Committee/);
   assert.equal(container.querySelector('[data-pair="b:b"]').hasAttribute('tabindex'),false);
-  hover(window,match);
-  assert.match(container.querySelector('.chart-tooltip').textContent,/2 shared passages/);
+  assert.equal(match.querySelector('button').getAttribute('aria-haspopup'), 'dialog');
+  assert.equal(container.querySelector('[data-pair="b:b"] button'), null);
 });
 
 test('tab view keeps demo labelling and renders raw JSON as literal text', (t) => {

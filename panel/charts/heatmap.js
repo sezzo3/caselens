@@ -1,10 +1,49 @@
-import { emptyState, createTooltip, textElement } from './shared.js';
+import { emptyState, textElement } from './shared.js';
 
 export function render(container, data, options = {}) {
   if (data.entities.length < 2) return emptyState(container);
   container.replaceChildren();
   const document = container.ownerDocument;
-  const tooltip = createTooltip(container);
+  const hint = textElement(document, 'p', 'heatmap-hint', 'Select a highlighted count to read the shared passages.');
+  const reader = document.createElement('dialog');
+  reader.className = 'heatmap-reader';
+  reader.setAttribute('aria-labelledby', 'heatmap-reader-title');
+  const headerBar = textElement(document, 'div', 'heatmap-reader-header', '');
+  const title = textElement(document, 'h3', '', '');
+  title.id = 'heatmap-reader-title';
+  const close = textElement(document, 'button', 'heatmap-reader-close', 'Close');
+  close.type = 'button';
+  close.setAttribute('autofocus', '');
+  close.addEventListener('click', () => reader.close());
+  headerBar.append(title, close);
+  const passages = textElement(document, 'div', 'heatmap-reader-passages', '');
+  passages.setAttribute('role', 'region');
+  passages.setAttribute('aria-label', 'Shared passages');
+  passages.tabIndex = 0;
+  reader.append(headerBar, passages);
+
+  function openEvidence(heading, evidence) {
+    title.textContent = heading;
+    passages.replaceChildren();
+    if (!evidence?.length) {
+      passages.append(textElement(document, 'p', '', 'No evidence quote available.'));
+    }
+    for (const anchor of evidence || []) {
+      const quote = anchor.quote || '';
+      const context = anchor.text || '';
+      const start = quote ? context.indexOf(quote) : -1;
+      const passage = textElement(document, 'blockquote', 'heatmap-passage', '');
+      if (start >= 0) {
+        passage.append(context.slice(0, start), textElement(document, 'mark', '', quote), context.slice(start + quote.length));
+      } else {
+        passage.append(textElement(document, 'mark', '', quote));
+        if (context) passage.append(textElement(document, 'p', '', context));
+      }
+      passages.append(passage);
+    }
+    if (!reader.open) reader.showModal();
+    passages.scrollTop = 0;
+  }
   const scroller = document.createElement('div');
   scroller.className = 'table-scroll heatmap-scroll';
   scroller.setAttribute('tabindex', '0');
@@ -45,17 +84,16 @@ export function render(container, data, options = {}) {
       const pair = cells.get(JSON.stringify([source.id, target.id]));
       const count = source.id === target.id ? 0 : pair?.count || 0;
       const intensity = count ? Math.max(1, Math.ceil(count / maximum * 4)) : 0;
-      const cell = textElement(document, 'td', `heat-cell heat-${intensity}`, source.id === target.id ? '—' : String(count));
+      const cell = textElement(document, 'td', `heat-cell heat-${intensity}`, count ? '' : source.id === target.id ? '—' : '0');
       cell.dataset.pair = `${source.id}:${target.id}`;
       if (pair && count) {
-        cell.setAttribute('tabindex', '0');
-        cell.setAttribute('aria-label', `${source.name} and ${target.name}: ${count} shared passage${count === 1 ? '' : 's'}`);
-        const show = (event) => tooltip.show(event, `${source.name} + ${target.name}: ${count} shared passage${count === 1 ? '' : 's'}`, pair.evidence);
-        cell.addEventListener('pointerenter', show);
-        cell.addEventListener('focus', show);
-        cell.addEventListener('click', show);
-        cell.addEventListener('pointerleave', tooltip.hide);
-        cell.addEventListener('focusout', tooltip.hide);
+        const label = `${count} shared passage${count === 1 ? '' : 's'}`;
+        const button = textElement(document, 'button', 'heatmap-trigger', String(count));
+        button.type = 'button';
+        button.setAttribute('aria-haspopup', 'dialog');
+        button.setAttribute('aria-label', `${source.name} and ${target.name}: ${label}`);
+        button.addEventListener('click', () => openEvidence(`${source.name} + ${target.name}: ${label}`, pair.evidence));
+        cell.append(button);
       }
       row.append(cell);
     }
@@ -63,6 +101,9 @@ export function render(container, data, options = {}) {
   }
   table.append(body);
   scroller.append(table);
-  container.insertBefore(scroller, container.querySelector('.chart-tooltip'));
-  return () => tooltip.destroy();
+  container.append(hint, scroller, reader);
+  return () => {
+    if (reader.open) reader.close();
+    reader.remove();
+  };
 }
