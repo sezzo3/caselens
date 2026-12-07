@@ -2,7 +2,7 @@
 
 CaseLens is a Manifest V3 Chrome extension for OSINT and case-tracking page analysis. It extracts readable page text, tables and repeated records on demand, sends bounded context to a provider you choose, validates the response, and displays entities, relationships, events and claims. Findings are model assertions, not verified facts: check the evidence against the original page.
 
-This is the v0.1.15 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
+This is the v0.1.16 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
 
 ## Install (load unpacked)
 
@@ -66,7 +66,7 @@ Use the case name input and **New case** to start an empty named case; the selec
 
 Click **Export case** to download one self-contained HTML report with the clickable entity network, full timeline, claims and co-mention heatmap, plus evidence and source details. It always uses the exact case snapshot displayed, regardless of the active tab. Large charts use labelled overviews. To keep the complete machine-readable record, switch to **Raw JSON** and click **Download JSON**. Demo fixtures are separate and cannot be exported as a real case.
 
-Exports are unencrypted, outside browser storage and outside **Clear case**. The HTML is generated locally and contains no executable content or remote assets. Open it in Chrome; use Print if you need a static PDF.
+Exports are unencrypted, outside browser storage and outside **Clear case**. The HTML is generated locally and contains no executable content or remote assets. Open it in Chrome and choose **Print → Save as PDF** for an A4 report with expanded evidence, a source register and a compact list in place of the wide heatmap.
 
 **Clear case** deletes the selected stored case, clears capture storage, panel previews, tool context and pending analysis approval. It does not erase provider settings, keys, other cases or downloads. Already-dispatched provider requests cannot be recalled. After deletion the panel loads another existing case, or creates an empty Untitled case if none remain. Verify real persistence/deletion during dogfood.
 

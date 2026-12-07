@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.16 — development build
+
+- Structure the HTML case report with a case overview and linked source register. Chrome print output uses A4, expands saved evidence and replaces the wide heatmap with a compact pair index and deduplicated evidence.
+
 ## v0.1.15 — development build
 
 - Open saved entity and relationship evidence in a stable, scrollable reader with a fixed close button instead of a hover card.

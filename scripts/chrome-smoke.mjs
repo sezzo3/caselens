@@ -337,6 +337,20 @@ try{
   assert.equal(reportCheck.result.value.full,true);
   assert.equal(reportCheck.result.value.targets,true);
   assert.equal(reportCheck.result.value.url,url);
+  if (process.env.CASELENS_REPORT_PDF) {
+    const styles = await call('Runtime.evaluate',{expression:`(() => ({
+      overview:!!document.querySelector('#overview'),
+      sourceCount:document.querySelectorAll('#sources .source-index li').length,
+      claimClosed:!document.querySelector('#claim-1 details').open
+    }))()`,returnByValue:true},reportSession);
+    assert.deepEqual(styles.result.value,{overview:true,sourceCount:1,claimClosed:true});
+    const exportedPdf = await call('Page.printToPDF',{
+      preferCSSPageSize:true, printBackground:true, generateTaggedPDF:true, generateDocumentOutline:true
+    },reportSession);
+    assert.ok(exportedPdf.data.startsWith('JVBER'));
+    await writeFile(process.env.CASELENS_REPORT_PDF,Buffer.from(exportedPdf.data,'base64'));
+    console.log('Saved the actual Chrome print output of the exported case.');
+  }
   await call('Target.closeTarget',{targetId:reportTarget.targetId});
   console.log('Native Export case downloaded exactly one offline HTML report with working evidence targets');
   await evaluate(`(() => { const p=document.querySelector('#capture-progress'); window.captureMeter=[]; new MutationObserver(()=>captureMeter.push([p.max,p.value])).observe(p,{attributes:true}); document.querySelector('#start-capture').click(); })()`);
