@@ -10,11 +10,12 @@ CaseLens is an OSINT Chrome extension that turns selected web pages into evidenc
 
 ## Preview CaseLens
 
-The portfolio gallery uses four example screenshots from the extension. Choose a view below to open its screenshot full-size:
+The portfolio gallery uses five example screenshots from the extension. Choose a view below to open its screenshot full-size:
 
 | View | What it shows |
 | --- | --- |
 | [Entities](https://baktiaya.com/assets/caselens-gallery/entities.png) | A relationship map of names, organisations and places found in the source material. |
+| [Timeline](https://baktiaya.com/assets/caselens-gallery/timeline.png) | A chronological view of dated events, with expandable entries to inspect the evidence. |
 | [Claims](https://baktiaya.com/assets/caselens-gallery/claims.png) | A stance matrix organised by speaker and subject. |
 | [Correlations](https://baktiaya.com/assets/caselens-gallery/correlations.png) | Shared passages where entities are mentioned together, not proof of a connection. |
 | [AI research](https://baktiaya.com/assets/caselens-gallery/research.png) | The optional public-source research panel. It uses your configured model and searches two supported indexes, not the entire web. |
