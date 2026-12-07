@@ -1,4 +1,4 @@
-# CaseLens v0.1.6 manual Chrome dogfood
+# CaseLens v0.1.7 manual Chrome dogfood
 
 **Owner: project maintainer. Status: NOT RUN.** Atlas prepared these instructions only; no browser session or tag is authorized by this document. Use public, non-sensitive pages. Do not put keys/tokens in screenshots or bug logs. A failed step is a finding, not permission to change source code during this docs task.
 
@@ -19,9 +19,9 @@
 
 - [ ] Open **Provider options**. Choose LLMGate (or the provider you actually have), enter the key directly in its masked field, click **Test connection**, select a listed model and **Save options**. Confirm local-save status and that the key is not redisplayed. Read the storage/privacy warnings; the optional lock is not encryption.
 - [ ] Choose one news article with dates and named people/organizations. Record its exact URL and title below. Open CaseLens on that tab and click **Analyse this page**.
-- [ ] Confirm the first-request cost/consent card appears with provider, model, destination host, payload characters and approximate cost (or unknown price). Do not select **Remember for this session**. First click **Deny**: expect cancellation/no provider send. Click Analyse again; review then **Allow**. This is a real billable request if the provider charges.
+- [ ] Verify the destination host and model are shown before the click. Click **Analyse this page** once, and confirm it starts without a second prompt. This is a real billable request if the provider charges.
 - [ ] Confirm a live validated result replaces the demo. Entities and Timeline should populate where the source contains evidence; inspect at least one quote against the source. Record counts, warnings and truncation. Empty results need explanation, not fabricated dates/entities.
-- [ ] Repeat on a Wikipedia article (suggested: `https://en.wikipedia.org/wiki/Apollo_11`) and a public forum/discussion thread with multiple posts. Prefer a thread readable without login. Record exact URLs; suggestions are not claims of tested accessibility. Return focus to the target tab after editing options. More real analyses can incur cost; later small requests may not ask again by design.
+- [ ] Repeat on a Wikipedia article (suggested: `https://en.wikipedia.org/wiki/Apollo_11`) and a public forum/discussion thread with multiple posts. Prefer a thread readable without login. Record exact URLs; suggestions are not claims of tested accessibility. Return focus to the target tab after editing options. More real analyses can incur cost; every request starts on a deliberate click.
 - [ ] On each page inspect all four chart tabs plus Raw JSON, extraction confidence/strategy, evidence and any friendly empty states. Confirm the displayed result belongs to the current source rather than the previous page/demo. Record each outcome separately.
 
 | Page type | Exact URL/title | Entity/event counts | Evidence checked | Result/warnings |
@@ -73,9 +73,9 @@ Run log: date/time ___; Chrome/OS ___; commit ___; extension ID ___; provider/mo
 
 - [ ] Send findings to Atlas, resolve all confirmed P1s and repeat affected checks.
 - [ ] Confirm automated suites still pass and the standing pre-tag full-diff audit requirement (Claude deep + a second coding agent, merged findings/fixes/counts) is satisfied or explicitly escalated.
-- [ ] Only after Sezgin's dogfood sign-off with no outstanding P1s may a separate authorized step create `v0.1.6`. **Do not tag as part of this documentation task.**
+- [ ] Only after Sezgin's dogfood sign-off with no outstanding P1s may a separate authorized step create `v0.1.7`. **Do not tag as part of this documentation task.**
 
 
 ## Isolated native Chrome smoke test
 
-Run `npm run build` then `node scripts/chrome-smoke.mjs` (set `CASELENS_DELAY_MS=123000` to check a response taking more than two minutes) on macOS with current Chrome (or set `CHROME_BINARY`). The script installs the runtime in a fresh temporary test profile using DevTools' extension testing API. It runs a synthetic loopback page and mock local model, then checks the toolbar, side panel and approval card, evidence saving, HTML download, two-page capture progress, and clearing the test case. It does not use your regular Chrome profile or contact an AI model service. Test files and the synthetic HTML report can be inspected in the temporary directory printed by the script. This is not provider acceptance testing or Chrome Web Store approval.
+Run `npm run build` then `node scripts/chrome-smoke.mjs` (set `CASELENS_DELAY_MS=123000` to check a response taking more than two minutes) on macOS with current Chrome (or set `CHROME_BINARY`). The script installs the runtime in a fresh temporary test profile using DevTools' extension testing API. It runs a synthetic loopback page and mock local model, then checks the toolbar, side panel and one-click initiation, evidence saving, HTML download, two-page capture progress, and clearing the test case. It does not use your regular Chrome profile or contact an AI model service. Test files and the synthetic HTML report can be inspected in the temporary directory printed by the script. This is not provider acceptance testing or Chrome Web Store approval.

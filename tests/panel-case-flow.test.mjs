@@ -19,8 +19,8 @@ test('live panel Analyse persists successive pages, switch/new/clear update the 
   const originalFetch=globalThis.fetch;
   let providerResult;
   globalThis.document=document;
-  globalThis.chrome={storage:{local},runtime:{id:'test',onMessage:{addListener(){}},async sendMessage(message){
-    if(message.type==='PREPARE_ANALYSIS') return {ok:true,result:{id:'approval',required:false}};
+  globalThis.chrome={storage:{local:{...local,get:async key=>Array.isArray(key)&&key.includes('model')?{provider:'local',model:'synthetic'}:local.get(key)}},runtime:{id:'test',onMessage:{addListener(){}},async sendMessage(message){
+    if(message.type==='PREPARE_ANALYSIS') return {ok:true,result:{id:'approval',provider:'local',model:'synthetic',host:'127.0.0.1:11434'}};
     if(message.type==='CLAIM_ANALYSIS') {
       providerResult=result(page++ ? 'ALICE':'Alice',`https://a.test/${page}`);
       return {ok:true,result:{extraction:providerResult.extraction,settings:{provider:'local',model:'synthetic'}}};

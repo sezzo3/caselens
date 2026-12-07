@@ -107,10 +107,8 @@ try{
   await call('Log.enable',{},session);
   const evaluate=async expression=>(await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},session)).result.value;
   await evaluate('document.querySelector("#analyse-button").click()');
-  for(let i=0;i<40;i++){
-   if(await evaluate('Boolean(document.querySelector("[data-action=allow]"))')){await evaluate('document.querySelector("[data-action=allow]").click()');break;}
-   await wait(100);
-  }
+  assert.match(await evaluate('document.querySelector("#analysis-destination").textContent'),/127\.0\.0\.1.*synthetic-alternate/);
+  assert.equal(await evaluate('Boolean(document.querySelector("#analysis-confirmation, [data-action=allow]"))'),false);
   let saved=false;
   const responseStart=Date.now();
   for(let i=0;i<40+Math.ceil(delayMs/100);i++){

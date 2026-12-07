@@ -16,13 +16,14 @@ test('network wrapper rejects off-origin, path changes and credentials before an
 test('single use analysis permits bind tab, settings, payload and expire; deny sends nothing',()=>{
  let now=0; const gate=new AnalysisGate(()=>now); const settings={provider:'openai',model:'gpt-4o-mini'}; const tab={id:1,url:'https://example.test'};
  const prepared=gate.prepare({text:'evidence'},settings,tab,'untrusted');
- assert.equal(prepared.required,true); assert.equal(Object.hasOwn(prepared,'settings'),false);
+ assert.equal(prepared.host,'api.openai.com'); assert.equal(Object.hasOwn(prepared,'settings'),false);
  assert.throws(()=>gate.consume(prepared.id,{allowed:false},settings,tab),/denied/i);
  assert.throws(()=>gate.consume(prepared.id,{allowed:true},settings,tab),/expired/i);
  let p=gate.prepare({text:'evidence'},settings,tab); assert.throws(()=>gate.consume(p.id,{allowed:true},settings,{...tab,url:'https://other.test'}),/changed/i);
  p=gate.prepare({text:'evidence'},settings,tab); now=120001; assert.throws(()=>gate.consume(p.id,{allowed:true},settings,tab),/expired/i);
  p=gate.prepare({text:'evidence'},settings,tab); const allowed=gate.consume(p.id,{allowed:true,remember:true},settings,tab); assert.equal(allowed.extraction.text,'evidence');
- assert.equal(gate.prepare({text:'x'.repeat(5000)},settings,tab).required,false);
+ const next=gate.prepare({text:'x'.repeat(5000)},settings,tab);
+ assert.throws(()=>gate.consume(next.id,{allowed:false},settings,tab),/denied/i);
 });
 test('analysis approval cannot follow the same tab into another window',()=>{
  const gate=new AnalysisGate(); const settings={provider:'openai'};
@@ -38,7 +39,7 @@ test('profile lock UI explicitly discloses unencrypted local secrets; no approva
  assert.match(copy,/UI.convenience/i); assert.match(copy,/not encryption/i);
  assert.match(copy,/API keys.*SSH settings.*chrome\.storage\.local/i);
  assert.equal(document.querySelector('#revoke-tools'),null);
- for(const path of ['../panel/panel.js','../panel/bridge-view.js','../src/options.js','../src/confirm.js']) {
+ for(const path of ['../panel/panel.js','../panel/bridge-view.js','../src/options.js','../src/confirmation-session.js']) {
   const source=await readFile(new URL(path,import.meta.url),'utf8');
   assert.doesNotMatch(source,/allowedTools|allow-always|AllowAlways|saveAllowedTools|setAllowedTools/);
   assert.doesNotMatch(source,/localStorage|storage\.sync/);

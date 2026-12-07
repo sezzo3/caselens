@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-07
 
-CaseLens is a browser extension that extracts text from a web page you are viewing, sends a bounded excerpt to an AI provider **you configure, using the approval rules below**, and renders the result as charts. This policy covers what the extension itself does with your data.
+CaseLens is a browser extension that extracts text from a web page you are viewing, sends a bounded excerpt to an AI provider **you configure, when you click Analyse**, and renders the result as charts. This policy covers what the extension itself does with your data.
 
 ## What CaseLens stores
 
@@ -20,7 +20,7 @@ None of this is encrypted by CaseLens; it relies on your operating system's and 
 
 **Test connection** requests the model list from the provider you select, using that endpoint’s API key if configured. It does not send page content, case evidence or an analysis prompt. The returned list is kept in memory; only the model you save is stored.
 
-- **To the AI provider you selected** (e.g. OpenAI, Anthropic, OpenRouter, LLMGate, a local Ollama/LM Studio server, or a custom OpenAI-compatible endpoint): a bounded excerpt and associated page information used for the analysis, plus your API key for authentication if configured. If you opt in to including an MCP result, that result is sent with the next analysis. The first analysis for each provider in the current extension session requires a confirmation card showing the destination, approximate size and estimated input cost. After that, requests over 4,000 characters in CaseLens’s size estimate still prompt for hosted and custom providers unless you selected “Remember for this session.” Smaller follow-up requests and follow-up requests through the Local or Remote over SSH provider options can proceed without a new prompt when you click Analyse. The extension clears its approval state when the background process restarts or relevant provider settings change. One analysis can make additional requests to the selected provider if it retries a connection or repairs invalid model output on the same model. The provider's own privacy policy and retention rules apply to that data — CaseLens has no control over it once sent.
+- **To the AI provider you selected** (e.g. OpenAI, Anthropic, OpenRouter, LLMGate, a local Ollama/LM Studio server, or a custom OpenAI-compatible endpoint): a bounded excerpt and associated page information used for the analysis, plus your API key for authentication if configured. If you opt in to including an MCP result, that result is sent with the next analysis. The panel shows the selected destination and model before the button. Clicking **Analyse this page** starts the request without a second confirmation. No analysis runs automatically. One analysis can make additional requests to the selected provider if it retries a connection or repairs invalid model output on the same model. The provider's own privacy policy and retention rules apply to that data — CaseLens has no control over it once sent.
 - **To an optional local MCP bridge** (a companion Node app you run yourself on `127.0.0.1`): your pairing token to connect to the bridge, the arguments of MCP tool calls you confirm, and the connection details you provide for an SSH connection you confirm. SSH passwords or key passphrases you enter are held in memory, not saved by CaseLens. Configured MCP servers and remote AI endpoints may receive data for the actions you take through them.
 - **Nowhere else.** CaseLens does not use analytics, telemetry, tracking pixels, or any third-party service besides the AI provider and (optionally) the MCP servers / remote AI endpoint you yourself configure.
 
@@ -32,7 +32,7 @@ CaseLens uses page content and related user data only to provide its disclosed c
 
 - You can review or delete saved cases in the side panel ("Clear case") and edit provider settings in Options.
 - Uninstalling the extension removes its data from that Chrome profile’s extension storage. It does not delete exported files, data retained by a provider, or files kept by an optional companion app.
-- Analysis starts when you click Analyse. If a confirmation card appears, choosing “Deny” sends no page data for that analysis.
+- Only click Analyse on pages you want to share with the selected provider. Closing the panel or clicking Cancel analysis stops waiting and does not recall requests already sent.
 
 ## Permissions
 

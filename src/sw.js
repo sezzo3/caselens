@@ -217,7 +217,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 chrome.storage.onChanged?.addListener((changes, area) => {
   if (area === 'local' && ['provider','apiKey','model','baseUrl','ssh'].some(key => Object.hasOwn(changes,key))) {
-    analysisGate.clear(); analysisGate.session = {seenProviders:[],rememberedProviders:[]};
+    analysisGate.clear();
   }
 });
 

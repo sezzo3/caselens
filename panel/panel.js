@@ -1,6 +1,7 @@
+import { analysisDestination } from '../src/confirmation-session.js';
 import { runApprovedAnalysis } from './run-analysis.js';
 import { createCaseFlow } from './case-flow.js';
-import { createChartView, renderFailure, createConfirmation } from './view.js';
+import { createChartView, renderFailure } from './view.js';
 import { createBridgeView } from './bridge-view.js';
 import { formatPublicJson } from './export.js';
 
@@ -27,7 +28,6 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   if (sender.id === chrome.runtime.id && message?.type === 'BRIDGE_STATUS') bridgeView.setStatus(message.status);
 });
 
-const confirmation = createConfirmation(document.querySelector('#analysis-confirmation'));
 const chartView = createChartView(document.querySelector('#chart-view'));
 
 const status = document.querySelector('#status');
@@ -104,16 +104,32 @@ function renderExtraction(result) {
   preview.hidden = false;
 }
 
+const destinationLabel = document.querySelector('#analysis-destination');
+let displayedDestination;
+let disclosureRevision = 0;
+async function refreshDestination() {
+  const revision = ++disclosureRevision;
+  displayedDestination = null;
+  destinationLabel.textContent = 'your configured AI provider';
+  try {
+    const settings = await chrome.storage.local.get(['provider','model','baseUrl','ssh']);
+    const destination = analysisDestination(settings);
+    if (revision !== disclosureRevision) return;
+    displayedDestination = destination;
+    destinationLabel.textContent = `${destination.host} (${destination.model})`;
+  } catch { /* Settings can be incomplete; the panel explains this on Analyse. */ }
+}
+
 let analysisGeneration = 0;
 let activeAnalysis;
 const cancelAnalysis = document.querySelector('#cancel-analysis');
 const elapsed = document.querySelector('#analysis-elapsed');
-cancelAnalysis.addEventListener('click', () => { activeAnalysis?.abort(); confirmation.cancel(); });
+cancelAnalysis.addEventListener('click', () => activeAnalysis?.abort());
 document.defaultView?.addEventListener('pagehide', () => activeAnalysis?.abort());
 chrome.storage.onChanged?.addListener((changes, area) => {
   if (area === 'local' && ['provider','apiKey','model','baseUrl','ssh'].some(key => Object.hasOwn(changes,key))) {
     activeAnalysis?.abort();
-    confirmation.cancel();
+    void refreshDestination();
   }
 });
 async function runAnalysis(retryFor) {
@@ -128,17 +144,19 @@ async function runAnalysis(retryFor) {
   extractionSummary.hidden = true;
   previewContent.textContent = '';
   status.textContent = retryFor ? 'Preparing a smaller sample…' : 'Reading the active page…';
+  const destinationAtClick = displayedDestination;
   let job, clock;
   try {
     const prepared = await chrome.runtime.sendMessage({ type: 'PREPARE_ANALYSIS', ...(retryFor ? {retryFor} : {toolContext:bridgeView.takeContext()}) });
     if (generation !== analysisGeneration) return;
     controller.signal.throwIfAborted();
     if (!prepared?.ok) { renderFailure(previewContent,prepared || {error:'Could not prepare analysis'},()=>chrome.runtime.openOptionsPage()); preview.hidden=false; preview.open=true; status.textContent='Analysis could not start.'; return; }
-    const approval = prepared.result.required ? await confirmation.ask(prepared.result) : {allowed:true,remember:false};
-    if (generation !== analysisGeneration) return;
-    controller.signal.throwIfAborted();
-    if (!approval.allowed) { status.textContent = 'Analysis cancelled. No page data sent.'; return; }
-    const claimed = await chrome.runtime.sendMessage({ type:'CLAIM_ANALYSIS', id:prepared.result.id, ...approval });
+    const { provider, model, host, id } = prepared.result;
+    if (!destinationAtClick || provider !== destinationAtClick.provider || model !== destinationAtClick.model || host !== destinationAtClick.host) {
+      await refreshDestination();
+      throw new Error('Check the provider shown next to Analyse and click again. No page data was sent.');
+    }
+    const claimed = await chrome.runtime.sendMessage({ type:'CLAIM_ANALYSIS', id, allowed:true });
     if (generation !== analysisGeneration) return;
     controller.signal.throwIfAborted();
     if (!claimed?.ok) throw new Error(claimed?.error || 'Analysis approval expired; try again.');
@@ -255,6 +273,7 @@ async function manageCase(action) {
   } catch(error) { status.textContent = `Case operation failed: ${error.message}`; }
   finally { analyse.disabled = caseSelector.disabled = newCase.disabled = document.querySelector('#clear-case').disabled = false; }
 }
+await refreshDestination();
 await manageCase(() => caseFlow.init());
 const demoButton=document.querySelector('#demo-button');
 demoButton.addEventListener('click',async()=>{
@@ -277,7 +296,7 @@ caseSelector.addEventListener('change', () => manageCase(async () => {
 }));
 document.querySelector('#clear-case').addEventListener('click', () => manageCase(async () => {
   analysisGeneration++; activeAnalysis?.abort(); cancelAnalysis.hidden = true; elapsed.hidden = true; captureRequest=null; capturing(false); resetPreview();
-  confirmation.cancel(); bridgeView.clearContext();
+  bridgeView.clearContext();
   await chrome.runtime.sendMessage({type:'CANCEL_ANALYSIS'});
   await caseFlow.clear();
   status.textContent = 'Case cleared. Other cases and downloaded exports are not removed.';

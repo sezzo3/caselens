@@ -1,4 +1,4 @@
-# CaseLens 0.1.6 — replacement Chrome Web Store fields
+# CaseLens 0.1.7 — replacement Chrome Web Store fields
 
 Single purpose: CaseLens helps users make evidence-linked case reports from pages they choose to analyse. It extracts readable content from the active tab on demand, sends a bounded excerpt and relevant page details to the AI provider chosen by the user, then validates and displays entities, timelines, claims and co-mentions.
 
@@ -14,7 +14,7 @@ sidePanel: Displays the active case, consent prompt, charts and export controls 
 
 offscreen: Runs locally bundled PDF.js for on-demand extraction from text-layer PDFs.
 
-Host permissions: The built-in API hosts are used only for the provider selected by the user, and 127.0.0.1/localhost support local providers and the optional local companion. When testing or saving a custom HTTPS endpoint, the extension requests only that origin. Test connection sends the provider’s API key if configured, but no page data. Analysis is user-initiated. The first analysis for a provider in the current extension session shows a confirmation, and later hosted/custom requests over the size threshold prompt unless the user remembers approval for the session. Individual MCP calls need fresh confirmation.
+Host permissions: The built-in API hosts are used only for the provider selected by the user, and 127.0.0.1/localhost support local providers and the optional local companion. When testing or saving a custom HTTPS endpoint, the extension requests only that origin. Test connection sends the provider’s API key if configured, but no page data. The panel displays the planned destination and model before the user clicks Analyse. That explicit click initiates the request; no analysis happens automatically. Individual MCP calls need fresh confirmation.
 
 Privacy policy URL: https://baktiaya.com/privacy
 

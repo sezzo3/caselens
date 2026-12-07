@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.7 — development build
+
+- Analyse starts on a single click, with the provider host, model and sharing disclosure shown beforehand. Separate MCP and SSH confirmations are unchanged.
+
 ## v0.1.6 — development build
 
 - Redesigned the side panel with a compact case console, evidence totals and a separate area for capture and case tools.

@@ -32,7 +32,7 @@ test('SW rejects foreign/content senders, bare analysis, denial and replay; pref
  tab.url=savedUrl;
  extraction.text=''; const empty=await request({type:'PREPARE_ANALYSIS'}); assert.equal(empty.ok,false); assert.match(empty.error,/No readable text/); assert.equal(calls,0); extraction.text=originalText;
  delete settings.apiKey; const missing=await request({type:'PREPARE_ANALYSIS'}); assert.equal(missing.ok,false); assert.match(missing.error,/Set your LLM key in options/); assert.equal(calls,0); settings.apiKey='fake';
- const p=await request({type:'PREPARE_ANALYSIS'}); assert.equal(p.ok,true); assert.equal(p.result.required,true); assert.equal(calls,0);
+ const p=await request({type:'PREPARE_ANALYSIS'}); assert.equal(p.ok,true); assert.equal(p.result.host,'api.openai.com'); assert.equal(calls,0);
  assert.equal((await request({type:'CLAIM_ANALYSIS',id:p.result.id,allowed:false})).ok,false); assert.equal(calls,0);
  assert.equal((await request({type:'CLAIM_ANALYSIS',id:p.result.id,allowed:true})).ok,false);
  const next=await request({type:'PREPARE_ANALYSIS'}); const claimed=await request({type:'CLAIM_ANALYSIS',id:next.result.id,allowed:true});
