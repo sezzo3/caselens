@@ -156,6 +156,7 @@ try{
   await evaluate('document.querySelector("[data-tab=timeline]").click()');
   assert.equal(await evaluate('Boolean(document.querySelector("svg.timeline-chart"))'),true);
   assert.ok(await evaluate('document.querySelectorAll("svg.timeline-chart radialGradient").length'));
+  assert.equal(await evaluate('document.querySelector(".timeline-chart").getBoundingClientRect().bottom < document.querySelector(".timeline-list").getBoundingClientRect().top'), true);
   if (process.env.CASELENS_TIMELINE_SCREENSHOT) {
    await evaluate('document.querySelector("svg.timeline-chart").scrollIntoView({block:"center"})');
    const shot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},session);

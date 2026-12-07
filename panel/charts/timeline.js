@@ -48,9 +48,8 @@ export function render(container, data, options = {}) {
     appendFindingEvidence(document, item, event.evidence, options.sources);
     list.append(item);
   }
-  container.append(list);
   const known = data.filter((event) => event.precision !== 'unknown');
-  if (!known.length) return () => {};
+  if (!known.length) { container.append(list); return () => {}; }
   const singleDate = new Set(known.map(event => +eventDate(event))).size === 1;
   const { width, height: minimumHeight } = size(container, options, singleDate ? 180 : 240);
   const tooltip = createTooltip(container);
@@ -164,5 +163,6 @@ export function render(container, data, options = {}) {
     reset.addEventListener('click', () => { x.domain(baseX.domain()); draw(); });
     container.append(reset);
   }
+  container.append(list);
   return () => tooltip.destroy();
 }

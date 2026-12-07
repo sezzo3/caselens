@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.10 — development build
+
+- Timeline now opens with the chart and reset control above the chronological evidence list.
+
 ## v0.1.9 — development build
 
 - Added depth and less label clutter to Entities, plus shaded Timeline markers, collision-avoiding lanes, and compact clusters for dense dates.

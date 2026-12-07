@@ -33,3 +33,18 @@ test('dense same-date events keep their full list while the timeline stays bound
     assert.ok(Number(host.querySelector('svg').getAttribute('height'))<320);
   } finally {clean();}
 });
+
+test('Timeline opens with the chart and zoom above the evidence list', () => {
+  const {document}=parseHTML('<div id="chart"></div>');
+  const host=document.querySelector('#chart');
+  const events=['2026-01-20','2026-01-28'].map((date,i)=>({
+    id:`e${i}`,date,precision:'day',description:`Event ${i+1}`,evidence:[{quote:`Source ${i+1}`}],
+  }));
+  const clean=render(host,events,{width:320});
+  try {
+    const order=[...host.children];
+    assert.ok(order.indexOf(host.querySelector('.timeline-chart'))<order.indexOf(host.querySelector('.reset-timeline')));
+    assert.ok(order.indexOf(host.querySelector('.reset-timeline'))<order.indexOf(host.querySelector('.timeline-list')));
+    assert.equal(host.querySelectorAll('.timeline-list .finding-card').length,2);
+  } finally { clean(); }
+});
