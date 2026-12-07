@@ -3,6 +3,12 @@ import assert from 'node:assert/strict';
 import { parseHTML } from 'linkedom';
 import { render } from '../panel/charts/graph.js';
 
+function enableDialog(container) {
+  const el = container.querySelector('.entity-reader');
+  el.showModal = () => { el.open = true; };
+  el.close = () => { el.open = false; };
+  return el;
+}
 function graph(count) {
   const {document,window} = parseHTML('<main></main>');
   const container = document.querySelector('main');
@@ -27,8 +33,9 @@ test('entity graph uses local gradients, a perspective plane and cast shadows wi
   assert.ok(container.querySelector('.graph-depth-plane'));
   assert.equal(container.querySelectorAll('svg ellipse').length,3);
   const link=container.querySelector('.relation');
-  link.dispatchEvent(new window.Event('focus'));
-  assert.match(container.querySelector('.chart-tooltip').textContent,/Exact link evidence/);
+  const reader = enableDialog(container);
+  link.dispatchEvent(new window.Event('click'));
+  assert.match(reader.textContent,/Exact link evidence/);
   const transforms=Array.from(container.querySelectorAll('.entity-node'),n=>n.getAttribute('transform'));
   cleanup();
   render(container,data,{width:420,height:315})();
@@ -45,8 +52,17 @@ test('crowded entity graphs keep fewer labels visible while every node remains f
   const node=hidden[0].parentNode;
   const datum=data.nodes.find(row=>node.getAttribute('aria-label').startsWith(row.name+','));
   assert.ok(datum);
-  node.dispatchEvent(new window.Event('focus'));
-  assert.equal(container.querySelector('.tooltip-title').textContent,datum.name);
-  assert.ok(container.querySelector('.chart-tooltip').textContent.includes(datum.evidence[0].quote));
+  const reader = enableDialog(container);
+  const enter = new window.Event('keydown', {cancelable:true});
+  Object.defineProperty(enter,'key',{value:'Enter'});
+  node.dispatchEvent(enter);
+  assert.equal(reader.querySelector('h3').textContent,datum.name);
+  assert.ok(reader.textContent.includes(datum.evidence[0].quote));
+  node.dispatchEvent(new window.Event('pointerleave'));
+  container.querySelectorAll('.entity-node')[1].dispatchEvent(new window.Event('pointerenter'));
+  assert.equal(reader.open,true);
+  assert.equal(reader.querySelector('h3').textContent,datum.name);
+  reader.querySelector('.entity-reader-close').click();
+  assert.equal(reader.open,false);
   cleanup();
 });

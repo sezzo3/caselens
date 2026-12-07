@@ -2,7 +2,7 @@
 
 CaseLens is a Manifest V3 Chrome extension for OSINT and case-tracking page analysis. It extracts readable page text, tables and repeated records on demand, sends bounded context to a provider you choose, validates the response, and displays entities, relationships, events and claims. Findings are model assertions, not verified facts: check the evidence against the original page.
 
-This is the v0.1.14 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
+This is the v0.1.15 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
 
 ## Install (load unpacked)
 
@@ -53,12 +53,12 @@ Read the privacy warnings in the actual [options page](src/options.html):
 4. Keep the side panel open while the model works. **Cancel analysis** stops waiting and prevents that run from saving, but it cannot recall a request the provider already received.
 5. Using a hosted provider may cost money. Long captures are sent in sequential batches, without sampling or skipping captured passages. Each batch can be billed by the provider. All successful batches save together as one page analysis. If any batch fails, the case is not changed. Extra calls may also be made to the same model for evidence repair or connection retries. A changed tab or provider configuration before dispatch prevents the pending request from being sent.
 6. On success inspect the extraction status (strategy, confidence, size, warnings and truncation), expandable preview and chart tabs:
-   - **Entities:** D3 relationship graph; node size reflects mentions.
+   - **Entities:** D3 relationship graph; bubble size reflects mentions. Click a bubble or link to open its full saved evidence, scroll, and close with × or Escape.
    - **Timeline:** dated events, unknown dates last.
    - **Claims:** stance matrix by maker and subject.
    - **Correlations:** entity co-mentions in shared extraction blocks, not proof of causation.
    - **Raw JSON:** validated analysis as literal text.
-7. Select a highlighted count in **Correlations** to open the shared passages in a scrollable reader. Close it with **Close** or Escape. In the other charts, hover or focus marks to inspect evidence quotes. Sparse pages can legitimately produce empty states; schema validation does not establish factual accuracy.
+7. Select a highlighted count in **Correlations** to open the shared passages in a scrollable reader. Close it with **Close** or Escape. In Timeline and Claims, hover or focus marks to preview evidence quotes. Sparse pages can legitimately produce empty states; schema validation does not establish factual accuracy.
 
 ## Cases, export and Clear case
 

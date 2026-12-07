@@ -200,6 +200,43 @@ try{
    console.log('Captured the analysis panel at '+JSON.stringify(dims));
   }
 
+  const bubble = await evaluate(`(() => {
+    const node = [...document.querySelectorAll('.entity-node')].find(node => node.getAttribute('aria-label').startsWith('Alice,'));
+    node.querySelector('circle').scrollIntoView({block:'center'});
+    const r=node.querySelector('circle').getBoundingClientRect();
+    return {x:r.x+r.width/2,y:r.y+r.height/2};
+  })()`);
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',...bubble},session);
+  assert.equal(await evaluate('document.querySelector(".entity-reader").open'),false);
+  await call('Input.dispatchMouseEvent',{type:'mousePressed',...bubble,button:'left',clickCount:1},session);
+  await call('Input.dispatchMouseEvent',{type:'mouseReleased',...bubble,button:'left',clickCount:1},session);
+  assert.equal(await evaluate('document.querySelector(".entity-reader").open'),true);
+  await evaluate('document.querySelector(".entity-reader").style.maxHeight="300px"'); // Simulate a short side panel.
+  const body = await evaluate(`(() => {
+    const b=document.querySelector('.entity-reader-body'), r=b.getBoundingClientRect();
+    return {x:r.x+r.width/2,y:r.y+r.height/2,overflow:b.scrollHeight>b.clientHeight,last:b.querySelector('blockquote:last-of-type').textContent};
+  })()`);
+  assert.ok(body.overflow);
+  assert.match(body.last,/End of shared source passage 2/);
+  const closePoint = () => evaluate(`(() => {
+    const r=document.querySelector('.entity-reader-close').getBoundingClientRect();
+    return {x:r.x+r.width/2,y:r.y+r.height/2};
+  })()`);
+  const beforeScroll = await closePoint();
+  await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:5,y:5},session);
+  await call('Input.dispatchMouseEvent',{type:'mouseWheel',x:body.x,y:body.y,deltaX:0,deltaY:5000},session);
+  await wait(200);
+  assert.equal(await evaluate('document.querySelector("#entity-reader-title").textContent'),'Alice');
+  assert.ok(await evaluate(`(() => {
+    const b=document.querySelector('.entity-reader-body'), q=b.querySelector('blockquote:last-of-type');
+    return b.scrollTop>0 && q.getBoundingClientRect().bottom<=b.getBoundingClientRect().bottom+1;
+  })()`),'the end of the last quote is visible after scrolling');
+  assert.deepEqual(await closePoint(),beforeScroll,'close stays in the header');
+  await call('Input.dispatchMouseEvent',{type:'mousePressed',...beforeScroll,button:'left',clickCount:1},session);
+  await call('Input.dispatchMouseEvent',{type:'mouseReleased',...beforeScroll,button:'left',clickCount:1},session);
+  assert.equal(await evaluate('document.querySelector(".entity-reader").open'),false);
+  console.log('Entity bubble evidence stays pinned, scrolls to the last quote, and closes with the fixed X.');
+
   await evaluate('document.querySelector("[data-tab=timeline]").click()');
   assert.equal(await evaluate('Boolean(document.querySelector("svg.timeline-chart"))'),true);
   assert.ok(await evaluate('document.querySelectorAll("svg.timeline-chart radialGradient").length'));

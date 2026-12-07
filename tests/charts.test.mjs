@@ -21,7 +21,7 @@ function hover(window, element) {
   element.dispatchEvent(new window.Event('pointerenter', { bubbles: true }));
 }
 
-test('graph and timeline render at narrow width and expose verbatim evidence on hover', (t) => {
+test('graph and timeline render at narrow width and expose verbatim evidence', (t) => {
   for (const [render, data, selector] of [
     [renderGraph, toEntityGraph(analysis), 'svg.node-layer circle'],
     [renderTimeline, toTimeline(analysis), 'svg circle.event'],
@@ -32,9 +32,15 @@ test('graph and timeline render at narrow width and expose verbatim evidence on 
     assert.equal(container.querySelector('svg').getAttribute('viewBox'), '0 0 400 300');
     const mark = container.querySelector(selector);
     assert.ok(mark);
-    hover(window, mark);
-    assert.match(container.querySelector('.chart-tooltip').textContent, /Alice met Bob/);
-    assert.doesNotMatch(container.querySelector('.chart-tooltip').textContent, /Block b0/);
+    const reader = container.querySelector('.entity-reader');
+    if (reader) {
+      reader.showModal = () => { reader.open = true; };
+      reader.close = () => { reader.open = false; };
+      mark.parentNode.dispatchEvent(new window.Event('click'));
+    } else hover(window, mark);
+    const evidence = (reader || container.querySelector('.chart-tooltip')).textContent;
+    assert.match(evidence, /Alice met Bob/);
+    assert.doesNotMatch(evidence, /Block b0/);
     assert.equal(container.querySelectorAll('script, img').length, 0, 'hostile fixture text stays text');
     cleanup();
   }
@@ -153,8 +159,11 @@ test('disconnected entities and long labels stay inside a narrow entity chart', 
     assert.ok(y >= radius && y + Number(label.getAttribute('y')) < 220);
   }
   assert.match(nodes[0].querySelector('text').textContent, /…$/);
-  hover(window, nodes[0]);
-  assert.equal(container.querySelector('.tooltip-title').textContent, name);
+  const reader = container.querySelector('.entity-reader');
+  reader.showModal = () => { reader.open = true; };
+  reader.close = () => { reader.open = false; };
+  nodes[0].dispatchEvent(new window.Event('click'));
+  assert.equal(reader.querySelector('h3').textContent, name);
 });
 
 test('height-only resize notifications preserve the existing graph; width changes resize it once', async (t) => {

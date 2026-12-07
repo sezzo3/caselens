@@ -93,7 +93,7 @@ export function createChartView(container, options = {}) {
     }
     const width = renderedWidth;
     const sources = new Map((Array.isArray(extraction) ? extraction : extraction?.blocks || []).map(block => [block.id, block]));
-    if (active === 'entities') cleanup = renderGraph(chartHost, toEntityGraph(analysis), { width });
+    if (active === 'entities') cleanup = renderGraph(chartHost, toEntityGraph(analysis), { width, sources });
     if (active === 'timeline') cleanup = renderTimeline(chartHost, toTimeline(analysis), { width, sources });
     if (active === 'claims') cleanup = renderMatrix(chartHost, toClaimMatrix(analysis), { width, sources });
     if (active === 'correlations') cleanup = renderHeatmap(chartHost, toCoMentions(analysis, extraction), { width });
@@ -189,9 +189,10 @@ export function createChartView(container, options = {}) {
     const schedule = window.requestAnimationFrame || ((callback) => setTimeout(callback, 0));
     resizeFrame = schedule(() => {
       resizeFrame = null;
-      if (analysis && active !== 'raw' && chartWidth() !== renderedWidth) renderActive();
+      if (analysis && active !== 'raw' && !chartHost.querySelector('dialog[open]') && chartWidth() !== renderedWidth) renderActive();
     });
   };
+  chartHost.addEventListener('close', resize, true);
   window.addEventListener?.('resize', resize);
   const Observer = options.ResizeObserver || window.ResizeObserver || globalThis.ResizeObserver;
   const observer = Observer ? new Observer(resize) : null;

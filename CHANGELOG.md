@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.15 — development build
+
+- Open saved entity and relationship evidence in a stable, scrollable reader with a fixed close button instead of a hover card.
+
 ## v0.1.14 — development build
 
 - Treat whitespace-only SSH hosts as unconfigured and show JSON validation errors inside the tool confirmation, without dispatching anything.

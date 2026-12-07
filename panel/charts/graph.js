@@ -1,4 +1,4 @@
-import { d3, size, emptyState, createTooltip, evidenceHandlers } from './shared.js';
+import { d3, size, emptyState, textElement, appendFindingEvidence } from './shared.js';
 
 const TYPE_COLOURS = ['#6baed6', '#fd8d3c', '#74c476', '#9e9ac8', '#dada8b', '#fb6a4a', '#bdbdbd'];
 const nodeRadius = (datum) => Math.min(20, 8 + Math.sqrt(Math.max(0, Number(datum.mentions) || 0)) * 4);
@@ -73,7 +73,7 @@ function paintStage(svg, defs, id, width, height) {
 const overlaps = (a,b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
 // Try several clear positions near each sphere, then keep only the labels that
-// fit. A node's full name and evidence remain available on focus and hover.
+// fit. Activating a node opens its full name and saved evidence.
 function placeLabels(labels, nodes, width, height) {
   const ranked = [];
   labels.each(function collect(datum) { ranked.push({element:this, datum}); });
@@ -116,7 +116,41 @@ export function render(container, data, options = {}) {
   container.replaceChildren();
   const defaultHeight = Math.min(600, 320 + Math.max(0, data.nodes.length - 12) * 4);
   const { width, height } = size(container, options, defaultHeight);
-  const tooltip = createTooltip(container);
+  const document = container.ownerDocument;
+  const reader = textElement(document, 'dialog', 'entity-reader', '');
+  const heading = textElement(document, 'h3', '', '');
+  heading.id = 'entity-reader-title';
+  reader.setAttribute('aria-labelledby', heading.id);
+  const header = textElement(document, 'div', 'entity-reader-header', '');
+  const close = textElement(document, 'button', 'entity-reader-close', '×');
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Close evidence');
+  close.setAttribute('autofocus', '');
+  close.addEventListener('click', () => reader.close());
+  header.append(heading, close);
+  const body = textElement(document, 'div', 'entity-reader-body', '');
+  body.setAttribute('role', 'region');
+  body.setAttribute('aria-label', 'Saved evidence');
+  body.tabIndex = 0;
+  reader.append(header, body);
+  function bindReader(selection, title, summary) {
+    function show(datum) {
+      if (reader.open) return;
+      heading.textContent = title(datum);
+      body.replaceChildren(textElement(document, 'p', 'finding-meta', summary(datum)));
+      if (datum.evidence?.length) appendFindingEvidence(document, body, datum.evidence, options.sources);
+      else body.append(textElement(document, 'p', '', 'No evidence quote available.'));
+      reader.showModal();
+      body.scrollTop = 0;
+    }
+    selection.attr('role', 'button').attr('aria-haspopup', 'dialog')
+      .on('click', (_event, datum) => show(datum))
+      .on('keydown', (event, datum) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        if (!event.repeat) show(datum);
+      });
+  }
   const nodes = data.nodes.map((node) => ({ ...node, depth: depthFor(node.id) }));
   const links = data.links.map((link) => ({ ...link }));
   const maxLabelWidth = Math.min(148, Math.floor(width * 0.36));
@@ -175,13 +209,12 @@ export function render(container, data, options = {}) {
     .attr('x1', (datum) => datum.source.x).attr('y1', (datum) => datum.source.y)
     .attr('x2', (datum) => datum.target.x).attr('y2', (datum) => datum.target.y)
     .attr('tabindex', 0).attr('aria-label', (datum) => datum.label);
-  evidenceHandlers(link, tooltip, (datum) => datum.label, (datum) => datum.evidence,
-    (datum) => [`${datum.kind}; confidence ${Math.round(datum.confidence * 100)}%`]);
+  bindReader(link, datum => datum.label,
+    datum => `${datum.kind}; confidence ${Math.round(datum.confidence * 100)}%`);
   const node = svg.append('g').selectAll('g').data(nodes).join('g')
     .attr('class', 'entity-node').attr('tabindex', 0)
     .attr('transform', (datum) => `translate(${datum.x},${datum.y})`)
     .attr('aria-label', (datum) => `${datum.name}, ${datum.type}, ${datum.mentions} mentions`);
-  node.attr('role','img');
   node.append('circle').attr('r',nodeRadius).attr('fill', d=>colour(d.type))
     .style('fill',d=>`url(#${fillByType.get(d.type)})`)
     .style('stroke','#dbf7ff').style('stroke-opacity',.59).style('stroke-width','.8px');
@@ -193,12 +226,13 @@ export function render(container, data, options = {}) {
   if (hidden) {
     svg.append('text').attr('x',width/2).attr('y',height-7).attr('text-anchor','middle')
       .attr('fill','#a9bfce').attr('font-size',10).attr('pointer-events','none')
-      .text('Hover or focus a node for its full name and evidence');
+      .text('Click a bubble to read its evidence');
   }
-  evidenceHandlers(node, tooltip, (datum) => datum.name, (datum) => datum.evidence,
-    (datum) => [`${datum.type}; ${datum.mentions} mentions; confidence ${Math.round(datum.confidence * 100)}%`]);
-  node.on('click', function showSelection(event,datum) {
-    tooltip.show(event,datum.name,datum.evidence,[`${datum.type}; ${datum.mentions} mentions; confidence ${Math.round(datum.confidence * 100)}%`]);
-  });
-  return () => tooltip.destroy();
+  bindReader(node, datum => datum.name,
+    datum => `${datum.type}; ${datum.mentions} mentions; confidence ${Math.round(datum.confidence * 100)}%`);
+  container.append(reader);
+  return () => {
+    if (reader.open) reader.close();
+    reader.remove();
+  };
 }
