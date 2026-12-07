@@ -1,6 +1,6 @@
-import '../../vendor/d3/d3.v7.min.js';
+import * as d3 from '../../vendor/d3/charts.mjs';
 
-export const d3 = globalThis.d3;
+export { d3 };
 
 export function size(container, options, fallbackHeight = 320) {
   return {

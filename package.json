@@ -1,12 +1,12 @@
 {
   "name": "caselens",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "CaseLens browser extraction runtime and tests",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "verify-bundle": "npm run build && git diff --exit-code src/extract.iife.js",
+    "verify-bundle": "npm run build && git diff --exit-code src/extract.iife.js vendor/d3/charts.mjs",
     "test": "node --test tests/"
   },
   "engines": {
@@ -18,6 +18,14 @@
     "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {
+    "d3-array": "3.2.4",
+    "d3-axis": "3.0.0",
+    "d3-brush": "3.0.0",
+    "d3-force": "3.0.0",
+    "d3-scale": "4.0.2",
+    "d3-selection": "3.0.0",
+    "d3-time": "3.1.0",
+    "d3-time-format": "4.1.0",
     "esbuild": "0.28.2",
     "linkedom": "0.18.15"
   }

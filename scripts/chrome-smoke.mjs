@@ -38,13 +38,15 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const url='http://127.0.0.1:'+server.address().port+'/fixture';
 const chrome=spawn(process.env.CHROME_BINARY || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
  ['--headless','--no-first-run','--disable-gpu','--disable-background-networking','--enable-unsafe-extension-debugging','--remote-debugging-pipe','--user-data-dir='+root+'/profile','about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe']});
-let sequence=0,buffer='';const active=new Map();
+let sequence=0,buffer='';const active=new Map(); const runtimeErrors=[];
 function call(method,params={},sessionId){return new Promise((resolve,reject)=>{
  const id=++sequence;const timer=setTimeout(()=>{active.delete(id);reject(Error(method+' timed out'));},5000);
  active.set(id,{resolve,reject,timer,method});chrome.stdio[3].write(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})})+'\0');
 });}
 chrome.stdio[4].on('data',piece=>{buffer+=piece.toString();
  while(buffer.includes('\0')){const split=buffer.indexOf('\0');const reply=JSON.parse(buffer.slice(0,split));buffer=buffer.slice(split+1);
+ if(reply.method==='Runtime.exceptionThrown') runtimeErrors.push(reply.params.exceptionDetails.exception?.description || reply.params.exceptionDetails.text);
+ if(reply.method==='Log.entryAdded' && reply.params.entry.level==='error' && reply.params.entry.source==='security') runtimeErrors.push(reply.params.entry.text);
  const match=active.get(reply.id);if(!match)continue;
  active.delete(reply.id);clearTimeout(match.timer);
  if(reply.error)match.reject(Error(match.method+': '+reply.error.message));else match.resolve(reply.result);
@@ -100,6 +102,8 @@ try{
  console.log('Packaged Chrome extractor retained heading, complete paragraphs, and structured dates');
  if(panel){
   const session=(await call('Target.attachToTarget',{targetId:panel.targetId,flatten:true})).sessionId;
+  await call('Runtime.enable',{},session);
+  await call('Log.enable',{},session);
   const evaluate=async expression=>(await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},session)).result.value;
   await evaluate('document.querySelector("#analyse-button").click()');
   for(let i=0;i<40;i++){
@@ -114,6 +118,13 @@ try{
   }
   assert.ok(saved,await evaluate('document.querySelector("#status").textContent'));
   console.log('Native panel saved a one-request analysis with the loopback provider');
+  assert.equal(await evaluate('Boolean(document.querySelector("svg.entity-graph"))'),true);
+  await evaluate('document.querySelector("[data-tab=timeline]").click()');
+  assert.equal(await evaluate('Boolean(document.querySelector("svg.timeline-chart"))'),true);
+  await evaluate('document.querySelector("[data-tab=claims]").click()');
+  await evaluate('document.querySelector("[data-tab=correlations]").click()');
+  await evaluate('document.querySelector("[data-tab=entities]").click()');
+
   await call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:root+'/downloads'});
   await evaluate('document.querySelector(".export-case").click()');
   let files=[];
@@ -154,4 +165,5 @@ try{
   console.log('Clearing the synthetic case removed the saved analysis and capture preview');
 
  }
+ assert.deepEqual(runtimeErrors, [], 'extension panel should report no exceptions or CSP errors');
 }finally{chrome.kill();server.close();}

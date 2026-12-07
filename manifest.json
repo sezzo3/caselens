@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "minimum_chrome_version": "120",
   "name": "CaseLens",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Scrapes a page, extracts case-relevant entities, claims and events via AI, and charts them.",
   "permissions": ["activeTab", "scripting", "storage", "downloads", "sidePanel", "offscreen"],
   "host_permissions": ["https://llmgate.co/*", "https://openrouter.ai/*", "https://api.openai.com/*", "https://api.anthropic.com/*", "http://127.0.0.1/*", "http://localhost/*"],

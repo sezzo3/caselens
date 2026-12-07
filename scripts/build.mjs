@@ -23,10 +23,34 @@ await build({
   footer: { js: '\n;globalThis.document && globalThis.location ? Promise.resolve(globalThis.CaseLens.extractPage(globalThis.document, { url: globalThis.location.href })) : globalThis.CaseLens;' },
 });
 
+await build({
+  entryPoints: [fromRoot('scripts/chart-deps.mjs')],
+  outfile: fromRoot('vendor/d3/charts.mjs'),
+  bundle: true,
+  format: 'esm',
+  platform: 'browser',
+  target: ['chrome120'],
+  minify: true,
+  legalComments: 'eof',
+  sourcemap: false,
+});
+
+const chartBundle = await readFile(fromRoot('vendor/d3/charts.mjs'), 'utf8');
+if (/\b(?:eval|Function)\s*\(/.test(chartBundle)) {
+  throw new Error('The chart bundle contains dynamic code generation');
+}
+
 await mkdir(fromRoot('vendor/pdfjs'), { recursive: true });
 await mkdir(fromRoot('vendor/licenses'), { recursive: true });
 
+const chartPackages = [
+  'd3-array', 'd3-axis', 'd3-brush', 'd3-color', 'd3-dispatch', 'd3-drag',
+  'd3-ease', 'd3-force', 'd3-format', 'd3-interpolate', 'd3-quadtree',
+  'd3-scale', 'd3-selection', 'd3-time', 'd3-time-format', 'd3-timer',
+  'd3-transition', 'internmap',
+];
 const copies = [
+  ...chartPackages.map(name => [`node_modules/${name}/LICENSE`, `vendor/licenses/${name}-LICENSE`]),
   ['node_modules/pdfjs-dist/build/pdf.mjs', 'vendor/pdfjs/pdf.mjs'],
   ['node_modules/pdfjs-dist/build/pdf.worker.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs'],
   ['node_modules/pdfjs-dist/LICENSE', 'vendor/licenses/pdfjs-LICENSE'],
@@ -57,4 +81,4 @@ if (typeof ExportedDefuddle !== 'function') {
   throw new Error('Built CaseLens.Defuddle is not callable');
 }
 
-console.log('Built src/extract.iife.js and copied PDF.js runtime + licences.');
+console.log('Built the extractor and chart modules, and copied PDF.js and licences.');

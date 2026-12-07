@@ -1,4 +1,4 @@
-# CaseLens v0.1.2 manual Chrome dogfood
+# CaseLens v0.1.3 manual Chrome dogfood
 
 **Owner: project maintainer. Status: NOT RUN.** Atlas prepared these instructions only; no browser session or tag is authorized by this document. Use public, non-sensitive pages. Do not put keys/tokens in screenshots or bug logs. A failed step is a finding, not permission to change source code during this docs task.
 
@@ -74,7 +74,7 @@ Run log: date/time ___; Chrome/OS ___; commit ___; extension ID ___; provider/mo
 
 - [ ] Send findings to Atlas, resolve all confirmed P1s and repeat affected checks.
 - [ ] Confirm automated suites still pass and the standing pre-tag full-diff audit requirement (Claude deep + a second coding agent, merged findings/fixes/counts) is satisfied or explicitly escalated.
-- [ ] Only after Sezgin's dogfood sign-off with no outstanding P1s may a separate authorized step create `v0.1.2`. **Do not tag as part of this documentation task.**
+- [ ] Only after Sezgin's dogfood sign-off with no outstanding P1s may a separate authorized step create `v0.1.3`. **Do not tag as part of this documentation task.**
 
 
 ## Isolated native Chrome smoke test

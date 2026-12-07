@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.3 — development build
+
+- Replaced the full D3 bundle with only the packaged chart modules CaseLens uses. The new bundle excludes the unused CSV/TSV parser and dynamic code generation.
+- Added live chart rendering and browser exception checks to the isolated Chrome smoke test.
+
 ## v0.1.2 — development build
 
 - Added **Test connection** and a model dropdown populated from the chosen provider. Model discovery sends no page text or analysis prompt.
