@@ -359,3 +359,18 @@ test('a focused retry samples less source text and leaves tool output out', asyn
   assert.doesNotMatch(calls[1].body.messages[1].content,/omit-this-tool-output/);
   assert.match(calls[1].body.messages[0].content,/Focused retry/);
 });
+
+test('cancelling an approved analysis aborts the pending request without retry', async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const request = analyse('Alice met Bob', extraction(), settings(), {
+    signal:controller.signal,
+    fetchImpl:async (_url, options) => {
+      calls++;
+      await new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>reject(options.signal.reason),{once:true}));
+    },
+  });
+  controller.abort();
+  await assert.rejects(request, {name:'AbortError'});
+  assert.equal(calls, 1);
+});

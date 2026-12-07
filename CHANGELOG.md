@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.5 — development build
+
+- Runs the approved analysis in the visible panel rather than Chrome's short-lived extension worker. Replaces the 25-second cutoff with a two-minute total deadline and a Cancel analysis control, without reducing source coverage.
+
 ## v0.1.4 — development build
 
 - Provider timeouts now have a distinct message and an opt-in focused retry that uses a smaller selection of evidence from the same page. No automatic resend on timeout.

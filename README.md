@@ -2,7 +2,7 @@
 
 CaseLens is a Manifest V3 Chrome extension for OSINT and case-tracking page analysis. It extracts readable page text, tables and repeated records on demand, sends bounded context to a provider you choose, validates the response, and displays entities, relationships, events and claims. Findings are model assertions, not verified facts: check the evidence against the original page.
 
-This is the v0.1.4 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
+This is the v0.1.5 development build, not a published release. It is not available on the Chrome Web Store. Manual Chrome acceptance and P1 triage are still required before tagging; see [the dogfood checklist](docs/DOGFOOD.md) and [changelog](CHANGELOG.md).
 
 ## Install (load unpacked)
 
@@ -51,7 +51,7 @@ Read the privacy warnings in the actual [options page](src/options.html):
 2. Click **Try demo** to view packaged synthetic data without a key or provider request. **Back to case** returns to your active case. Demo findings are not real analysis.
 3. Click **Analyse this page**. Extraction is local first. With a configured provider, the first analysis shows an **Allow / Deny** card with provider, model, destination host, approximate payload characters and approximate input cost. Inspect it before allowing. Without a hosted-provider key, use the options link in the error state.
 4. Leave **Remember for this session** unchecked while testing. Subsequent non-local/non-SSH requests above 4,000 characters ask again unless remembered; approvals reset on service-worker restart or relevant settings changes. Cost estimates use characters/4 and a small price table, exclude output/repair costs, and are not spending limits. Unknown prices are not guaranteed free.
-5. Allow to send the prepared context; Deny sends no page data to the provider. Approvals expire after two minutes and are bound to the page and settings. Keep the tab stable; retry if it changes.
+5. Allow to send the prepared context. Keep the CaseLens side panel open while the selected model works (up to two minutes for the full attempt, including any evidence repair). Cancel analysis stops waiting and prevents this run from saving; it cannot undo a request the provider already received. Deny sends no page data to the provider. Approvals expire after two minutes and are bound to the page and settings. Keep the tab stable; retry if it changes.
 6. On success inspect the extraction status (strategy, confidence, size, warnings and truncation), expandable preview and chart tabs:
    - **Entities:** D3 relationship graph; node size reflects mentions.
    - **Timeline:** dated events, unknown dates last.

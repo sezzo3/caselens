@@ -5,7 +5,6 @@ import { AnalysisGate } from './confirmation-session.js';
 import { BridgeClient } from '../panel/bridge.js';
 import { CaptureSession } from './capture/session.js';
 import { withStructuredEvidence } from './prompts.js';
-import { analyse, buildPageFacts } from './llm.js';
 import { routeExtraction, tabUrlError, friendlyAnalysisError } from './pdf/router.js';
 
 // Let Chrome dispatch the real action click so it grants activeTab first.
@@ -136,18 +135,18 @@ async function prepareAnalysis(toolContext, retryFor) {
   return analysisGate.prepare(extraction,settings,after,toolContext,Boolean(retryFor));
 }
 
-async function analyseActiveTab(message) {
+// The worker owns extraction and the single-use approval but hands the approved
+// job back immediately. Chrome can terminate a worker whose fetch has waited
+// more than 30 seconds for response headers; the visible panel has no such cap.
+async function claimAnalysis(message) {
   const settings = await analysisSettings();
   const [tab] = await chrome.tabs.query({active:true,currentWindow:true});
   const {extraction,toolContext,focused} = analysisGate.consume(message.id,message,settings,tab);
   if (toolContext !== undefined && (typeof toolContext !== 'string' || toolContext.length > 262144)) throw new Error('Invalid tool context');
-  if (settings.provider === 'ssh' && (!tunnelPort || bridge.status !== 'connected')) throw new Error('SSH tunnel not connected — is the bridge running?');
-  let modelAnalysis, coverage, discardedFindings = 0;
-  try { modelAnalysis = await analyse(extraction.text, { ...extraction, toolContext }, {
-    ...settings, tunnelPort, provider: settings.provider || 'llmgate',
-  }, { focused, onPartial: count => { discardedFindings = count; }, onCoverage: value => { coverage = value; } }); } catch (error) { error.extraction = extraction; throw error; }
-  // Model assertions can never supply page_facts; only extractor metadata is used.
-  return { extraction, discardedFindings, coverage, focused, analysis: { ...modelAnalysis, page_facts: buildPageFacts(extraction) } };
+  if (settings.provider === 'ssh' && (!tunnelPort || bridge.status !== 'connected'
+      || tunnelSettings !== JSON.stringify(settings.ssh))) throw new Error('Open the configured SSH tunnel first.');
+  const {provider = 'llmgate', model, apiKey, baseUrl} = settings;
+  return {extraction, toolContext, focused, settings:{provider, model, apiKey, baseUrl, tunnelPort}};
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -186,8 +185,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .then(() => sendResponse({ok:true})).catch(() => sendResponse({ok:false,error:'Could not clear capture'}));
     return true;
   }
-  if (message?.type === 'PREPARE_ANALYSIS' || message?.type === 'ANALYSE_ACTIVE_TAB') {
-    (message.type === 'PREPARE_ANALYSIS' ? prepareAnalysis(message.toolContext, message.retryFor) : analyseActiveTab(message)).then((result) => sendResponse({ ok: true, result }))
+  if (message?.type === 'PREPARE_ANALYSIS' || message?.type === 'CLAIM_ANALYSIS') {
+    (message.type === 'PREPARE_ANALYSIS' ? prepareAnalysis(message.toolContext, message.retryFor) : claimAnalysis(message)).then((result) => sendResponse({ ok: true, result }))
       .catch((error) => sendResponse({ ok: false, error: error.message, code: error.code, rawOutput: error.rawOutput, extraction: error.extraction }));
     return true;
   }

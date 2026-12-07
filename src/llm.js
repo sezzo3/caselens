@@ -90,8 +90,14 @@ export function buildPageFacts(extraction) {
   };
 }
 
+export const ANALYSIS_TIMEOUT_MS = 120000;
+
+function timeoutError(cause) {
+  return Object.assign(new Error('The selected model did not finish within two minutes. No analysis was saved.', {cause}), {code:'PROVIDER_TIMEOUT'});
+}
+
 /** Analyse captured text with deliberate user settings; no tools are exposed. */
-export async function analyse(text, meta, settings, { fetchImpl, onPartial, onCoverage, focused = false } = {}) {
+export async function analyse(text, meta, settings, { fetchImpl, onPartial, onCoverage, focused = false, signal } = {}) {
   const provider = resolveProvider(settings.provider, settings);
   if (HOSTED.has(settings.provider) && !settings.apiKey) {
     throw new Error('Set your LLM key in options');
@@ -111,20 +117,24 @@ export async function analyse(text, meta, settings, { fetchImpl, onPartial, onCo
     { role: 'user', content: prompt.user },
   ];
 
+  const deadline = AbortSignal.timeout(ANALYSIS_TIMEOUT_MS);
+  const requestSignal = signal ? AbortSignal.any([deadline, signal]) : deadline;
+
   async function complete(messages, selectedModel) {
     let lastError;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
+        requestSignal.throwIfAborted();
         return await chat(provider, {
-          apiKey: settings.apiKey, model: selectedModel, messages, fetchImpl, signal: AbortSignal.timeout(25000),
+          apiKey: settings.apiKey, model: selectedModel, messages, fetchImpl, signal: requestSignal,
           ...(provider.api === 'openai'
             ? { responseFormat: { type: 'json_object' } }
             : { assistantPrefill: '{' }),
         });
       } catch (error) {
-        if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
-          throw Object.assign(new Error('The selected model did not finish within 25 seconds. No analysis was saved.', {cause:error}), {code:'PROVIDER_TIMEOUT'});
-        }
+        if (signal?.aborted) throw signal.reason;
+        if (deadline.aborted || error?.name === 'TimeoutError') throw timeoutError(error);
+        if (error?.name === 'AbortError') throw error;
         lastError = error;
         if (!isNetworkError(error) || attempt === 2) break;
       }

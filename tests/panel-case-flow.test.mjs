@@ -16,12 +16,18 @@ test('live panel Analyse persists successive pages, switch/new/clear update the 
   const {readFile} = await import('node:fs/promises');
   const {document,window}=parseHTML(await readFile(new URL('../panel/index.html',import.meta.url),'utf8'));
   const local=storage(); let page=0;
+  const originalFetch=globalThis.fetch;
+  let providerResult;
   globalThis.document=document;
   globalThis.chrome={storage:{local},runtime:{id:'test',onMessage:{addListener(){}},async sendMessage(message){
     if(message.type==='PREPARE_ANALYSIS') return {ok:true,result:{id:'approval',required:false}};
-    if(message.type==='ANALYSE_ACTIVE_TAB') return {ok:true,result:result(page++ ? 'ALICE':'Alice',`https://a.test/${page}`)};
+    if(message.type==='CLAIM_ANALYSIS') {
+      providerResult=result(page++ ? 'ALICE':'Alice',`https://a.test/${page}`);
+      return {ok:true,result:{extraction:providerResult.extraction,settings:{provider:'local',model:'synthetic'}}};
+    }
     return {ok:true};
   }}};
+  globalThis.fetch=async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(providerResult.analysis)}}]}));
   try {
     await import('../panel/panel.js?case-flow-test');
     const wait=async(predicate)=>{for(let n=0;n<100;n++){if(predicate())return;await new Promise(r=>setTimeout(r,5));}throw new Error('panel did not settle');};
@@ -46,7 +52,7 @@ test('live panel Analyse persists successive pages, switch/new/clear update the 
     document.querySelector('#clear-case').click();
     await wait(()=>document.querySelector('#status').textContent.includes('Case cleared'));
     assert.equal(JSON.parse(document.querySelector('.raw-json').textContent).analyses.length,2);
-  } finally {delete globalThis.document;delete globalThis.chrome;}
+  } finally {delete globalThis.document;delete globalThis.chrome;globalThis.fetch=originalFetch;}
 });
 
 test('new case starts empty, switching loads evidence, clear deletes only the active case', async () => {

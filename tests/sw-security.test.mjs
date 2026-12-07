@@ -18,14 +18,14 @@ test('SW rejects foreign/content senders, bare analysis, denial and replay; pref
  await import('../src/sw.js?security'); const handle=listeners[0];
  const sender={id:'extension',url:chrome.runtime.getURL('panel/index.html')};
  const request=message=>new Promise(resolve=>{const waiting=handle(message,sender,resolve);if(!waiting)resolve(undefined);});
- assert.equal(handle({type:'ANALYSE_ACTIVE_TAB'},{...sender,tab},()=>{}),false);
- assert.equal(handle({type:'ANALYSE_ACTIVE_TAB'},{...sender,id:'foreign'},()=>{}),false);
+ assert.equal(handle({type:'CLAIM_ANALYSIS'},{...sender,tab},()=>{}),false);
+ assert.equal(handle({type:'CLAIM_ANALYSIS'},{...sender,id:'foreign'},()=>{}),false);
  for(const message of [{type:'BRIDGE_CONNECT'},{type:'BRIDGE_RPC',method:'tools/call'},{type:'BRIDGE_RPC',method:'tunnel/open'}]) {
   for(const invalidSender of [{...sender,id:'foreign'},{...sender,tab},{...sender,url:chrome.runtime.getURL('src/options.html')},{...sender,url:'https://evil.test'}, {id:'extension'}]) {
    assert.equal(handle({...message,origin:sender.url},invalidSender,()=>assert.fail('Unauthorized callback')),false);
   }
  }
- assert.equal((await request({type:'ANALYSE_ACTIVE_TAB'})).ok,false); assert.equal(calls,0);
+ assert.equal((await request({type:'CLAIM_ANALYSIS'})).ok,false); assert.equal(calls,0);
  const savedUrl=tab.url; delete tab.url;
  const unavailable=await request({type:'PREPARE_ANALYSIS'});
  assert.equal(unavailable.ok,false); assert.match(unavailable.error,/Click the CaseLens toolbar icon/i); assert.equal(calls,0);
@@ -33,10 +33,14 @@ test('SW rejects foreign/content senders, bare analysis, denial and replay; pref
  extraction.text=''; const empty=await request({type:'PREPARE_ANALYSIS'}); assert.equal(empty.ok,false); assert.match(empty.error,/No readable text/); assert.equal(calls,0); extraction.text=originalText;
  delete settings.apiKey; const missing=await request({type:'PREPARE_ANALYSIS'}); assert.equal(missing.ok,false); assert.match(missing.error,/Set your LLM key in options/); assert.equal(calls,0); settings.apiKey='fake';
  const p=await request({type:'PREPARE_ANALYSIS'}); assert.equal(p.ok,true); assert.equal(p.result.required,true); assert.equal(calls,0);
- assert.equal((await request({type:'ANALYSE_ACTIVE_TAB',id:p.result.id,allowed:false})).ok,false); assert.equal(calls,0);
- assert.equal((await request({type:'ANALYSE_ACTIVE_TAB',id:p.result.id,allowed:true})).ok,false);
- const next=await request({type:'PREPARE_ANALYSIS'}); const failed=await request({type:'ANALYSE_ACTIVE_TAB',id:next.result.id,allowed:true});
- assert.equal(calls,2); assert.equal(failed.rawOutput,'invalid output'); assert.equal(failed.extraction.text,extraction.text);
+ assert.equal((await request({type:'CLAIM_ANALYSIS',id:p.result.id,allowed:false})).ok,false); assert.equal(calls,0);
+ assert.equal((await request({type:'CLAIM_ANALYSIS',id:p.result.id,allowed:true})).ok,false);
+ const next=await request({type:'PREPARE_ANALYSIS'}); const claimed=await request({type:'CLAIM_ANALYSIS',id:next.result.id,allowed:true});
+ assert.equal(claimed.ok,true); assert.equal(calls,0);
+ assert.equal((await request({type:'CLAIM_ANALYSIS',id:next.result.id,allowed:true})).ok,false);
+ const {runApprovedAnalysis}=await import('../panel/run-analysis.js');
+ await assert.rejects(runApprovedAnalysis(claimed.result), error=>error.rawOutput==='invalid output');
+ assert.equal(calls,2); assert.equal(claimed.result.extraction.text,extraction.text);
  } finally {globalThis.chrome=oldChrome;globalThis.fetch=oldFetch;}
 });
 
@@ -95,8 +99,11 @@ test('panel request extracts an article, repairs provider evidence, saves the ca
   const prepare=await request({type:'PREPARE_ANALYSIS'});
   assert.equal(prepare.ok,true);
   assert.equal(calls.length,0);
-  const final=await request({type:'ANALYSE_ACTIVE_TAB',id:prepare.result.id,allowed:true});
-  assert.equal(final.ok,true,JSON.stringify(final));
+  const claim=await request({type:'CLAIM_ANALYSIS',id:prepare.result.id,allowed:true});
+  assert.equal(claim.ok,true);
+  assert.equal(calls.length,0);
+  const {runApprovedAnalysis}=await import('../panel/run-analysis.js');
+  const final={result:await runApprovedAnalysis(claim.result)};
   assert.equal(calls.length,2);
   assert.deepEqual(final.result.analysis.entities[0].evidence_spans,[{block_id:block.id,quote:text,note:''}]);
   assert.equal(final.result.analysis.page_facts.url,tab.url);

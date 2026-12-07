@@ -13,6 +13,7 @@ for(const name of ['manifest.json','assets','src','panel','vendor']){
 }
 console.log('Synthetic Chrome test files: '+root);
 const data=[];
+const delayMs=process.env.CASELENS_SLOW_MODEL === "1" ? 33000 : 0;
 const catalogs=[];
 const html='<html><body><main><h1>Case chronology</h1>'+Array.from({length:5},(_,i)=>'<div><p>Alice <strong>met Bob '+i+'</strong> in April. The hearing notes were available to the committee.</p></div>').join('')+'<table><tr><th>Date</th><th>Action</th></tr><tr><td>30 January 2026</td><td>Records released</td></tr></table></main></body></html>';
 const server=createServer((req,res)=>{
@@ -29,7 +30,7 @@ const server=createServer((req,res)=>{
    const entity={id:'e1',name:'Alice',type:'person',aliases:[],confidence:0.9,mentions:1,evidence_spans:[{ref}]};
    const events=Array.from({length:3},(_,i)=>({id:'v'+i,date:`2026-01-${20+i}`,date_precision:'day',confidence:0.9,entities:['e1'],
     description:`The committee released a detailed set of documents for the public review. The summary includes the full sequence of events, supporting context and a complete description that must not be shortened or hidden behind a tooltip. Entry ${i+1}.`,evidence:[{ref}]}));
-   res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({entities:[entity],claims:[],relations:[],events})}}]}));
+   setTimeout(()=>res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({entities:[entity],claims:[],relations:[],events})}}]})),delayMs);
   });return;
  }
  res.setHeader('content-type','text/html');res.end(req.url==='/next'?'<html><body><main><h1>Follow-up chronology</h1><p>The official records were issued separately. This is the second synthetic page.</p></main></body></html>':html.replace('</main>','<a rel="next" href="/next">Next page</a></main>'));
@@ -111,13 +112,15 @@ try{
    await wait(100);
   }
   let saved=false;
-  for(let i=0;i<40;i++){
+  const responseStart=Date.now();
+  for(let i=0;i<40+Math.ceil(delayMs/100);i++){
    const status=await evaluate('document.querySelector("#status").textContent');
    if(status?.startsWith('Analysis complete')){assert.equal(data.length,1);assert.equal(data[0].model,'synthetic-alternate');saved=true;break;}
    await wait(100);
   }
   assert.ok(saved,await evaluate('document.querySelector("#status").textContent'));
-  console.log('Native panel saved a one-request analysis with the loopback provider');
+  assert.ok(Date.now()-responseStart >= delayMs-1000);
+  console.log(`Native panel saved a one-request analysis with the loopback provider after ${Math.round((Date.now()-responseStart)/1000)}s`);
   assert.equal(await evaluate('Boolean(document.querySelector("svg.entity-graph"))'),true);
   await evaluate('document.querySelector("[data-tab=timeline]").click()');
   assert.equal(await evaluate('Boolean(document.querySelector("svg.timeline-chart"))'),true);

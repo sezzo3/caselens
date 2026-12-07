@@ -1,3 +1,4 @@
+import { runApprovedAnalysis } from './run-analysis.js';
 import { createCaseFlow } from './case-flow.js';
 import { createChartView, renderFailure, createConfirmation } from './view.js';
 import { createBridgeView } from './bridge-view.js';
@@ -101,42 +102,68 @@ function renderExtraction(result) {
 }
 
 let analysisGeneration = 0;
+let activeAnalysis;
+const cancelAnalysis = document.querySelector('#cancel-analysis');
+cancelAnalysis.addEventListener('click', () => { activeAnalysis?.abort(); confirmation.cancel(); });
+document.defaultView?.addEventListener('pagehide', () => activeAnalysis?.abort());
+chrome.storage.onChanged?.addListener((changes, area) => {
+  if (area === 'local' && ['provider','apiKey','model','baseUrl','ssh'].some(key => Object.hasOwn(changes,key))) {
+    activeAnalysis?.abort();
+    confirmation.cancel();
+  }
+});
 async function runAnalysis(retryFor) {
   if (analyse.disabled) return;
   const generation = ++analysisGeneration;
-  analyse.disabled = true;
+  const controller = new AbortController();
+  activeAnalysis = controller;
+  analyse.disabled = start.disabled = true;
   caseSelector.disabled = newCase.disabled = true;
+  cancelAnalysis.hidden = false;
   preview.hidden = true;
   previewContent.textContent = '';
-  status.textContent = retryFor ? 'Analysing a smaller sample…' : 'Analysing active tab…';
+  status.textContent = retryFor ? 'Preparing a smaller sample…' : 'Reading the active page…';
+  let job;
   try {
     const prepared = await chrome.runtime.sendMessage({ type: 'PREPARE_ANALYSIS', ...(retryFor ? {retryFor} : {toolContext:bridgeView.takeContext()}) });
     if (generation !== analysisGeneration) return;
+    controller.signal.throwIfAborted();
     if (!prepared?.ok) { renderFailure(previewContent,prepared || {error:'Could not prepare analysis'},()=>chrome.runtime.openOptionsPage()); preview.hidden=false; preview.open=true; status.textContent='Analysis could not start.'; return; }
     const approval = prepared.result.required ? await confirmation.ask(prepared.result) : {allowed:true,remember:false};
     if (generation !== analysisGeneration) return;
-    const response = await chrome.runtime.sendMessage({ type:'ANALYSE_ACTIVE_TAB', id:prepared.result.id, ...approval });
+    controller.signal.throwIfAborted();
+    if (!approval.allowed) { status.textContent = 'Analysis cancelled. No page data sent.'; return; }
+    const claimed = await chrome.runtime.sendMessage({ type:'CLAIM_ANALYSIS', id:prepared.result.id, ...approval });
     if (generation !== analysisGeneration) return;
-    if (!approval.allowed) { status.textContent='Analysis cancelled. No page data sent.'; return; }
-    if (!response?.ok) {
-      const timeout = response?.code === 'PROVIDER_TIMEOUT';
-      const origin = response?.extraction?.originTag;
-      renderFailure(previewContent, response || {error:'Unknown error'}, () => chrome.runtime.openOptionsPage(),
-        !retryFor && timeout && origin ? () => runAnalysis(origin) : null);
-      preview.hidden = false;
-      preview.open = true;
-      status.textContent = timeout ? 'Model request timed out.' : 'Analysis could not complete.';
-      return;
-    }
-    if (response.result.analysis) await renderAnalysis(response.result);
-    else renderExtraction(response.result);
+    controller.signal.throwIfAborted();
+    if (!claimed?.ok) throw new Error(claimed?.error || 'Analysis approval expired; try again.');
+    job = claimed.result;
+    status.textContent = `Waiting for ${job.settings.model || 'the selected model'}… Keep CaseLens open. Large pages can take up to two minutes.`;
+    const result = await runApprovedAnalysis(job,{signal:controller.signal});
+    if (generation !== analysisGeneration) return;
+    controller.signal.throwIfAborted();
+    cancelAnalysis.hidden = true;
+    await renderAnalysis(result);
   } catch (error) {
     if (generation !== analysisGeneration) return;
-    status.textContent = `Analysis failed: ${error.message}`;
+    if (controller.signal.aborted) {
+      status.textContent = 'Analysis cancelled. No new analysis was saved.';
+      return;
+    }
+    const timeout = error?.code === 'PROVIDER_TIMEOUT';
+    const extraction = job?.extraction;
+    renderFailure(previewContent, {error:error.message,code:error.code,rawOutput:error.rawOutput,extraction},
+      () => chrome.runtime.openOptionsPage(),
+      !retryFor && timeout && extraction?.originTag ? () => runAnalysis(extraction.originTag) : null);
+    preview.hidden = false;
+    preview.open = true;
+    status.textContent = timeout ? 'Model request timed out.' : 'Analysis could not complete.';
   } finally {
+    if (activeAnalysis === controller) activeAnalysis = null;
     if (generation === analysisGeneration) {
-      analyse.disabled = false;
+      analyse.disabled = start.disabled = false;
       caseSelector.disabled = newCase.disabled = false;
+      cancelAnalysis.hidden = true;
     }
   }
 }
@@ -234,7 +261,7 @@ caseSelector.addEventListener('change', () => manageCase(async () => {
   await caseFlow.select(caseSelector.value); status.textContent = 'Stored case loaded.';
 }));
 document.querySelector('#clear-case').addEventListener('click', () => manageCase(async () => {
-  analysisGeneration++; captureRequest=null; capturing(false); resetPreview();
+  analysisGeneration++; activeAnalysis?.abort(); cancelAnalysis.hidden = true; captureRequest=null; capturing(false); resetPreview();
   confirmation.cancel(); bridgeView.clearContext();
   await chrome.runtime.sendMessage({type:'CANCEL_ANALYSIS'});
   await caseFlow.clear();
