@@ -11,13 +11,13 @@
 
 ## 2. Demo with no key
 
-- [ ] Before entering a key, open a fresh panel. Confirm the visible **DEMO DATA** label says the fixture is not a live-page analysis.
+- [ ] Before entering a key, open the panel and click **Try demo**. Confirm the visible **DEMO DATA** label says the fixture is not a live-page analysis.
 - [ ] Visit Entities, Timeline, Claims, Correlations and Raw JSON. Confirm charts render, hover/focus evidence works and switching tabs does not leave a blank/broken panel.
-- [ ] Click Analyse on a readable page without a hosted-provider key. Confirm a useful missing-key/options message, not a pretend live result. Demo data must remain clearly distinguished. Reopen the panel if needed to reload startup fixtures.
+- [ ] Click Analyse on a readable page without a hosted-provider key. Confirm a useful missing-key/options message, not a pretend live result. Demo data must remain clearly distinguished. Click **Back to my case** to leave the demo.
 
 ## 3. Real-provider smoke test and the three-page matrix
 
-- [ ] Open **Provider options**. Choose LLMGate (or the provider you actually have), enter the key directly in its masked field, select an available model and **Save options**. Confirm local-save status and that the key is not redisplayed. Read the storage/privacy warnings; the optional lock is not encryption.
+- [ ] Open **Provider options**. Choose LLMGate (or the provider you actually have), enter the key directly in its masked field, click **Test connection**, select a listed model and **Save options**. Confirm local-save status and that the key is not redisplayed. Read the storage/privacy warnings; the optional lock is not encryption.
 - [ ] Choose one news article with dates and named people/organizations. Record its exact URL and title below. Open CaseLens on that tab and click **Analyse this page**.
 - [ ] Confirm the first-request cost/consent card appears with provider, model, destination host, payload characters and approximate cost (or unknown price). Do not select **Remember for this session**. First click **Deny**: expect cancellation/no provider send. Click Analyse again; review then **Allow**. This is a real billable request if the provider charges.
 - [ ] Confirm a live validated result replaces the demo. Entities and Timeline should populate where the source contains evidence; inspect at least one quote against the source. Record counts, warnings and truncation. Empty results need explanation, not fabricated dates/entities.
@@ -32,9 +32,9 @@
 
 ## 4. Deliberate error path
 
-- [ ] Keep the real key outside the extension in your normal secure store. In options replace it with an intentionally invalid dummy key, save, return to the article and Analyse; review/Allow if asked.
-- [ ] Expect a readable provider/authentication failure, no key leakage, no false success, and no new live result attributed to that failed request. Raw output, if shown, must be literal text.
-- [ ] Restore the real key directly in options and save. A blank field retains the wrong key; it does not clear it. Optionally retry if another paid request is acceptable.
+- [ ] In options, enter an intentionally invalid dummy key and click **Test connection**. Do not save it. Expect a readable provider authentication error and no model list for that key. The error must not reveal the key.
+- [ ] Reopen options and run **Test connection** with the saved key. Model discovery does not send any page text.
+- [ ] If a real analysis takes longer than expected, confirm the elapsed timer keeps counting without a CaseLens deadline. Click **Cancel analysis** if you want to stop; no new analysis should be saved. Cancelling does not recall a request the provider already received.
 
 ## 5. Bridge pairing and confirmation gates
 
@@ -54,11 +54,10 @@
 
 ## 7. Case persistence, exports and Clear case
 
-**Known source-level gap:** the panel has no create-case control and does not call the store to save successful analyses. The selector lists existing stored cases only and does not load their charts. A clean profile may therefore block this section. Record BLOCKED and send it to Atlas as a release-blocker candidate; do not seed storage to disguise the missing workflow.
-
-- [ ] After a successful live analysis, inspect the case selector. Can you create/select its persisted case using the UI, reopen the panel and recover it? Record the actual behavior. A live chart alone is not proof of storage.
-- [ ] If a stored case exists, select it, verify its identity matches displayed charts, then Export case. Expect one HTML report containing all four chart sections regardless of the selected tab. Raw JSON has a separate Download JSON button. Inspect downloaded files without publishing sensitive evidence. If no case exists, expect “Select a case before exporting” and mark meaningful export BLOCKED.
-- [ ] For a selected stored case, record its ID, then click **Clear case**. Expect previews/charts/context cleared and the selected case removed. Reopen the panel: that case must not reappear. Provider settings and other cases should remain; downloads intentionally remain.
+- [ ] Name a new case and click **New case**. Run **Analyse this page**. Wait for a validated result and verify the selected case shows one saved analysis.
+- [ ] Close and reopen the panel. Select that case and verify the saved entities, events and evidence still match the source. Verify a separate case remains unchanged.
+- [ ] Click **Export case**. Expect one clickable HTML report containing all four chart sections regardless of the selected tab. Raw JSON has a separate **Download JSON** button. Open the report and try a chart link and a source link. The demo itself cannot be exported.
+- [ ] For a selected stored case, record its ID, then open **Capture & case tools** and click **Clear current case**. Expect previews/charts/context cleared and the selected case removed. Reopen the panel: that case must not reappear. Provider settings and other cases should remain; downloads intentionally remain.
 - [ ] To verify actual deletion, open the extension service worker's **Inspect** link on `chrome://extensions` and use the console to inspect only case/capture storage: `chrome.storage.local.get(['caselens.cases', 'caselensCapture']).then(console.log)`. Verify the recorded ID is absent and capture is null. Do not dump all storage (it contains secrets). This is Sezgin's manual check, not an agent browser action.
 - [ ] If the selector was empty, Clear case can only demonstrate transient/capture cleanup; mark selected-case storage deletion BLOCKED, not PASS. Check Clear during an in-progress analysis also suppresses late panel results; already-sent provider requests cannot be recalled.
 
@@ -79,4 +78,4 @@ Run log: date/time ___; Chrome/OS ___; commit ___; extension ID ___; provider/mo
 
 ## Isolated native Chrome smoke test
 
-Run `npm run build` then `node scripts/chrome-smoke.mjs` on macOS with current Chrome (or set `CHROME_BINARY`). The script installs the runtime in a fresh temporary test profile using DevTools' extension testing API. It runs a synthetic loopback page and mock local model, then checks the toolbar, side panel and approval card, evidence saving, HTML download, two-page capture progress, and clearing the test case. It does not use your regular Chrome profile or contact an AI model service. Test files and the synthetic HTML report can be inspected in the temporary directory printed by the script. This is not provider acceptance testing or Chrome Web Store approval.
+Run `npm run build` then `node scripts/chrome-smoke.mjs` (set `CASELENS_DELAY_MS=123000` to check a response taking more than two minutes) on macOS with current Chrome (or set `CHROME_BINARY`). The script installs the runtime in a fresh temporary test profile using DevTools' extension testing API. It runs a synthetic loopback page and mock local model, then checks the toolbar, side panel and approval card, evidence saving, HTML download, two-page capture progress, and clearing the test case. It does not use your regular Chrome profile or contact an AI model service. Test files and the synthetic HTML report can be inspected in the temporary directory printed by the script. This is not provider acceptance testing or Chrome Web Store approval.
