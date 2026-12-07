@@ -90,10 +90,8 @@ export function buildPageFacts(extraction) {
   };
 }
 
-export const ANALYSIS_TIMEOUT_MS = 120000;
-
 function timeoutError(cause) {
-  return Object.assign(new Error('The selected model did not finish within two minutes. No analysis was saved.', {cause}), {code:'PROVIDER_TIMEOUT'});
+  return Object.assign(new Error('The provider connection timed out. No analysis was saved.', {cause}), {code:'PROVIDER_TIMEOUT'});
 }
 
 /** Analyse captured text with deliberate user settings; no tools are exposed. */
@@ -117,23 +115,20 @@ export async function analyse(text, meta, settings, { fetchImpl, onPartial, onCo
     { role: 'user', content: prompt.user },
   ];
 
-  const deadline = AbortSignal.timeout(ANALYSIS_TIMEOUT_MS);
-  const requestSignal = signal ? AbortSignal.any([deadline, signal]) : deadline;
-
   async function complete(messages, selectedModel) {
     let lastError;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        requestSignal.throwIfAborted();
+        signal?.throwIfAborted();
         return await chat(provider, {
-          apiKey: settings.apiKey, model: selectedModel, messages, fetchImpl, signal: requestSignal,
+          apiKey: settings.apiKey, model: selectedModel, messages, fetchImpl, signal,
           ...(provider.api === 'openai'
             ? { responseFormat: { type: 'json_object' } }
             : { assistantPrefill: '{' }),
         });
       } catch (error) {
         if (signal?.aborted) throw signal.reason;
-        if (deadline.aborted || error?.name === 'TimeoutError') throw timeoutError(error);
+        if (error?.name === 'TimeoutError' || [408, 504].includes(httpStatus(error))) throw timeoutError(error);
         if (error?.name === 'AbortError') throw error;
         lastError = error;
         if (!isNetworkError(error) || attempt === 2) break;

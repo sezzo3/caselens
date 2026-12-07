@@ -1,7 +1,7 @@
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
 import assert from 'node:assert/strict';
-import {readdir,readFile,mkdtemp,mkdir,cp} from 'node:fs/promises';
+import {readdir,readFile,mkdtemp,mkdir,cp,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -13,7 +13,7 @@ for(const name of ['manifest.json','assets','src','panel','vendor']){
 }
 console.log('Synthetic Chrome test files: '+root);
 const data=[];
-const delayMs=process.env.CASELENS_SLOW_MODEL === "1" ? 33000 : 0;
+const delayMs=Number(process.env.CASELENS_DELAY_MS || (process.env.CASELENS_SLOW_MODEL === "1" ? 33000 : 0));
 const catalogs=[];
 const html='<html><body><main><h1>Case chronology</h1>'+Array.from({length:5},(_,i)=>'<div><p>Alice <strong>met Bob '+i+'</strong> in April. The hearing notes were available to the committee.</p></div>').join('')+'<table><tr><th>Date</th><th>Action</th></tr><tr><td>30 January 2026</td><td>Records released</td></tr></table></main></body></html>';
 const server=createServer((req,res)=>{
@@ -38,7 +38,7 @@ const server=createServer((req,res)=>{
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const url='http://127.0.0.1:'+server.address().port+'/fixture';
 const chrome=spawn(process.env.CHROME_BINARY || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
- ['--headless','--no-first-run','--disable-gpu','--disable-background-networking','--enable-unsafe-extension-debugging','--remote-debugging-pipe','--user-data-dir='+root+'/profile','about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe']});
+ ['--headless','--window-size=1240,940','--no-first-run','--disable-gpu','--disable-background-networking','--enable-unsafe-extension-debugging','--remote-debugging-pipe','--user-data-dir='+root+'/profile','about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe']});
 let sequence=0,buffer='';const active=new Map(); const runtimeErrors=[];
 function call(method,params={},sessionId){return new Promise((resolve,reject)=>{
  const id=++sequence;const timer=setTimeout(()=>{active.delete(id);reject(Error(method+' timed out'));},5000);
@@ -122,6 +122,17 @@ try{
   assert.ok(Date.now()-responseStart >= delayMs-1000);
   console.log(`Native panel saved a one-request analysis with the loopback provider after ${Math.round((Date.now()-responseStart)/1000)}s`);
   assert.equal(await evaluate('Boolean(document.querySelector("svg.entity-graph"))'),true);
+  const ui = await evaluate('({width:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth,counts:[...document.querySelectorAll(".evidence-metrics dd")].map(n=>n.textContent),captureClosed:!document.querySelector(".advanced-tools").open})');
+  assert.deepEqual(ui.counts,['1','3','0']);
+  assert.equal(ui.captureClosed,true);
+  assert.ok(ui.scroll<=ui.width+1,`CaseLens panel has horizontal page overflow: ${JSON.stringify(ui)}`);
+  if (process.env.CASELENS_PANEL_SCREENSHOT) {
+   const dims=await evaluate('({width:innerWidth,height:innerHeight})');
+   const screenshot=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:false},session);
+   await writeFile(process.env.CASELENS_PANEL_SCREENSHOT,Buffer.from(screenshot.data,'base64'));
+   console.log('Captured the analysis panel at '+JSON.stringify(dims));
+  }
+
   await evaluate('document.querySelector("[data-tab=timeline]").click()');
   assert.equal(await evaluate('Boolean(document.querySelector("svg.timeline-chart"))'),true);
   await evaluate('document.querySelector("[data-tab=claims]").click()');

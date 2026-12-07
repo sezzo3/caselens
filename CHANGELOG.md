@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.1.6 — development build
+
+- Redesigned the side panel with a compact case console, evidence totals and a separate area for capture and case tools.
+- Removed the CaseLens-imposed analysis deadline. The visible panel reports elapsed time, and Cancel analysis remains available. Provider-side and network limits still apply.
+
 ## v0.1.5 — development build
 
 - Runs the approved analysis in the visible panel rather than Chrome's short-lived extension worker. Replaces the 25-second cutoff with a two-minute total deadline and a Cancel analysis control, without reducing source coverage.

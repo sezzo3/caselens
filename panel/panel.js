@@ -38,6 +38,7 @@ const mode = document.querySelector('#capture-mode');
 const progress = document.querySelector('#capture-progress');
 const preview = document.querySelector('#extraction-preview');
 const previewContent = document.querySelector('#preview-content');
+const extractionSummary = document.querySelector('#extraction-summary');
 
 function capturing(active) {
   analyse.disabled = active;
@@ -76,7 +77,9 @@ async function renderAnalysis(result) {
     : result.focused ? 'Focused analysis complete (smaller source sample)' : 'Analysis complete';
   const coverage = result.coverage && result.coverage.selected < result.coverage.total
     ? ` Reviewed ${result.coverage.selected} of ${result.coverage.total} captured passages (input limit).` : '';
-  status.textContent = `${state}: ${result.analysis.entities.length} entities, ${result.analysis.events.length} events, ${result.analysis.claims.length} claims.${coverage} ${summary(result.extraction)}`;
+  status.textContent = `${state}. Findings saved to this case.${coverage}`;
+  extractionSummary.textContent = summary(result.extraction);
+  extractionSummary.hidden = false;
   previewContent.textContent = formatPublicJson(result.analysis);
   preview.hidden = false;
 
@@ -104,6 +107,7 @@ function renderExtraction(result) {
 let analysisGeneration = 0;
 let activeAnalysis;
 const cancelAnalysis = document.querySelector('#cancel-analysis');
+const elapsed = document.querySelector('#analysis-elapsed');
 cancelAnalysis.addEventListener('click', () => { activeAnalysis?.abort(); confirmation.cancel(); });
 document.defaultView?.addEventListener('pagehide', () => activeAnalysis?.abort());
 chrome.storage.onChanged?.addListener((changes, area) => {
@@ -121,9 +125,10 @@ async function runAnalysis(retryFor) {
   caseSelector.disabled = newCase.disabled = true;
   cancelAnalysis.hidden = false;
   preview.hidden = true;
+  extractionSummary.hidden = true;
   previewContent.textContent = '';
   status.textContent = retryFor ? 'Preparing a smaller sample…' : 'Reading the active page…';
-  let job;
+  let job, clock;
   try {
     const prepared = await chrome.runtime.sendMessage({ type: 'PREPARE_ANALYSIS', ...(retryFor ? {retryFor} : {toolContext:bridgeView.takeContext()}) });
     if (generation !== analysisGeneration) return;
@@ -138,7 +143,15 @@ async function runAnalysis(retryFor) {
     controller.signal.throwIfAborted();
     if (!claimed?.ok) throw new Error(claimed?.error || 'Analysis approval expired; try again.');
     job = claimed.result;
-    status.textContent = `Waiting for ${job.settings.model || 'the selected model'}… Keep CaseLens open. Large pages can take up to two minutes.`;
+    status.textContent = `Waiting for ${job.settings.model || 'the selected model'}… Keep CaseLens open or cancel to stop waiting.`;
+    const startedAt = Date.now();
+    const tick = () => {
+      const seconds = Math.floor((Date.now()-startedAt)/1000);
+      elapsed.textContent = `Elapsed: ${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`;
+    };
+    tick();
+    elapsed.hidden = false;
+    clock = setInterval(tick, 1000);
     const result = await runApprovedAnalysis(job,{signal:controller.signal});
     if (generation !== analysisGeneration) return;
     controller.signal.throwIfAborted();
@@ -159,7 +172,8 @@ async function runAnalysis(retryFor) {
     preview.open = true;
     status.textContent = timeout ? 'Model request timed out.' : 'Analysis could not complete.';
   } finally {
-    if (activeAnalysis === controller) activeAnalysis = null;
+    clearInterval(clock);
+    if (activeAnalysis === controller) { activeAnalysis = null; elapsed.hidden = true; }
     if (generation === analysisGeneration) {
       analyse.disabled = start.disabled = false;
       caseSelector.disabled = newCase.disabled = false;
@@ -175,6 +189,7 @@ let captureRequest = null;
 function resetPreview() {
   preview.hidden=true;
   preview.open=false;
+  extractionSummary.hidden=true;
   previewContent.replaceChildren();
 }
 start.addEventListener('click', async () => {
@@ -261,7 +276,7 @@ caseSelector.addEventListener('change', () => manageCase(async () => {
   await caseFlow.select(caseSelector.value); status.textContent = 'Stored case loaded.';
 }));
 document.querySelector('#clear-case').addEventListener('click', () => manageCase(async () => {
-  analysisGeneration++; activeAnalysis?.abort(); cancelAnalysis.hidden = true; captureRequest=null; capturing(false); resetPreview();
+  analysisGeneration++; activeAnalysis?.abort(); cancelAnalysis.hidden = true; elapsed.hidden = true; captureRequest=null; capturing(false); resetPreview();
   confirmation.cancel(); bridgeView.clearContext();
   await chrome.runtime.sendMessage({type:'CANCEL_ANALYSIS'});
   await caseFlow.clear();

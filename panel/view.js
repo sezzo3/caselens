@@ -45,6 +45,18 @@ export function createChartView(container, options = {}) {
   container.replaceChildren();
   const provenance = textElement(document, 'p', 'data-provenance', 'No live analysis. Loading clearly labelled demo data…');
   provenance.setAttribute('role', 'status');
+  const resultsTitle = textElement(document, 'h2', 'results-heading', 'Case evidence');
+  const resultsHeader = textElement(document, 'header', 'results-header', '');
+  resultsHeader.append(resultsTitle, provenance);
+  const metrics = textElement(document, 'dl', 'evidence-metrics', '');
+  const metricValues = new Map();
+  for (const [key, label] of [['entities','Entities'],['events','Events'],['claims','Claims']]) {
+    const tile = document.createElement('div');
+    const count = textElement(document, 'dd', '', '0');
+    tile.append(textElement(document, 'dt', '', label), count);
+    metrics.append(tile);
+    metricValues.set(key, count);
+  }
   const tabs = textElement(document, 'nav', 'chart-tabs', '');
   tabs.setAttribute('role', 'tablist');
   tabs.setAttribute('aria-label', 'Analysis charts');
@@ -123,6 +135,7 @@ export function createChartView(container, options = {}) {
     caseSnapshot = null;
     analysis = value;
     extraction = blocks;
+    for (const [key,count] of metricValues) count.textContent = String(value?.[key]?.length || 0);
     provenance.classList.toggle('demo', Boolean(options.demo));
     provenance.textContent = options.demo
       ? 'DEMO DATA — canned fixture for chart development; not a live page analysis.'
@@ -207,7 +220,11 @@ export function createChartView(container, options = {}) {
   window.addEventListener?.('resize', resize);
   const Observer = options.ResizeObserver || window.ResizeObserver || globalThis.ResizeObserver;
   const observer = Observer ? new Observer(resize) : null;
-  container.append(provenance, tabs, chartHost, exportButton, rawButton, exportWarning, exportStatus);
+  const exportActions = textElement(document, 'div', 'export-actions', '');
+  exportActions.append(exportButton, rawButton);
+  const exportShelf = textElement(document, 'footer', 'export-shelf', '');
+  exportShelf.append(exportActions, exportWarning, exportStatus);
+  container.append(resultsHeader, metrics, tabs, chartHost, exportShelf);
   observer?.observe(container);
   renderActive();
   return {

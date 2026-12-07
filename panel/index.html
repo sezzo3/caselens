@@ -7,34 +7,60 @@
     <link rel="stylesheet" href="panel.css">
   </head>
   <body>
-    <header>
-      <h1>CaseLens</h1>
-      <div class="controls">
-        <input id="case-name" aria-label="New case name" placeholder="Case name" maxlength="200">
-        <button id="new-case" type="button">New case</button>
-        <select id="case-selector" aria-label="Case"><option value="">Select a case</option></select>
-        <button id="analyse-button" type="button">Analyse this page</button>
-      <button id="cancel-analysis" type="button" hidden>Cancel analysis</button>
-        <button id="clear-case" type="button">Clear case</button>
-        <button id="demo-button" type="button">Try demo</button>
-        <button id="options-button" type="button">Provider options</button>
+    <header class="workspace">
+      <div class="masthead">
+        <img src="../assets/icon48.png" width="42" height="42" alt="">
+        <div class="brand">
+          <h1>CaseLens</h1>
+          <p>OSINT workspace</p>
+        </div>
+        <button id="options-button" class="quiet-button" type="button">Provider options</button>
       </div>
-      <p class="export-warning">Analyse reads this tab and sends a bounded excerpt and relevant page details to the AI provider you select. Saved case findings and quotes stay in this Chrome profile. <a href="https://baktiaya.com/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
-      <fieldset id="capture-controls">
-        <legend>Optional capture</legend>
-        <label>Mode <select id="capture-mode"><option value="pagination">Next pages (max 5)</option><option value="infinite-scroll">Infinite scroll (max 20)</option></select></label>
-        <button id="start-capture" type="button">Start capture</button>
-        <button id="stop-capture" type="button" disabled>Stop</button>
-        <small>Opt-in only. 60,000 shared characters; 500 rows. Pagination follows a same-site Next link. Scrolling can trigger the site to load more content.</small>
-      </fieldset>
-      <section id="bridge-view" aria-label="Local bridge"></section>
-      <section id="analysis-confirmation" class="confirmation-card" hidden></section>
-      <p id="status" role="status">Ready</p>
-      <progress id="capture-progress" max="5" value="0" hidden></progress>
+
+      <section class="case-console" aria-label="Case and analysis controls">
+        <div class="console-heading">
+          <label for="case-selector" class="eyebrow">Active case</label>
+          <button id="demo-button" class="text-button" type="button">Try demo</button>
+        </div>
+        <select id="case-selector"><option value="">Select a case</option></select>
+        <div class="new-case-row">
+          <input id="case-name" aria-label="New case name" placeholder="Name a new case" maxlength="200">
+          <button id="new-case" type="button">New case</button>
+        </div>
+        <button id="analyse-button" class="primary-button" type="button">
+          <svg aria-hidden="true" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="10.6" cy="10.6" r="6.1"/><path d="m15 15 4.5 4.5M7.5 10.6h6.2m-3.1-3.1v6.2"/></svg>
+          Analyse this page
+        </button>
+        <p class="data-note">Analyse sends a bounded excerpt and relevant page details to your selected AI provider. Saved findings stay in this Chrome profile. <a href="https://baktiaya.com/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
+        <section id="analysis-confirmation" class="confirmation-card" hidden></section>
+        <div class="activity-strip">
+          <p id="status" role="status">Ready</p>
+          <span id="analysis-elapsed" aria-live="off" hidden></span>
+          <button id="cancel-analysis" class="quiet-button" type="button" hidden>Cancel analysis</button>
+          <progress id="capture-progress" aria-label="Capture progress" max="5" value="0" hidden></progress>
+        </div>
+      </section>
+      <details class="advanced-tools">
+        <summary>Capture &amp; case tools</summary>
+        <div class="advanced-content">
+          <fieldset id="capture-controls">
+            <legend>Optional capture</legend>
+            <label>Mode <select id="capture-mode"><option value="pagination">Next pages (max 5)</option><option value="infinite-scroll">Infinite scroll (max 20)</option></select></label>
+            <div class="button-row">
+              <button id="start-capture" type="button">Start capture</button>
+              <button id="stop-capture" type="button" disabled>Stop</button>
+            </div>
+            <small>Opt-in only. 60,000 shared characters; 500 rows. Pagination follows a same-site Next link. Scrolling can trigger the site to load more content.</small>
+          </fieldset>
+          <section id="bridge-view" aria-label="Local bridge"></section>
+          <button id="clear-case" class="danger-button" type="button">Clear current case</button>
+        </div>
+      </details>
     </header>
     <main id="view">
       <details id="extraction-preview" hidden>
         <summary>Metadata and structured rows</summary>
+        <p id="extraction-summary" hidden></p>
         <pre id="preview-content"></pre>
       </details>
       <section id="chart-view" aria-label="Analysis views"></section>

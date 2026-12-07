@@ -374,3 +374,14 @@ test('cancelling an approved analysis aborts the pending request without retry',
   await assert.rejects(request, {name:'AbortError'});
   assert.equal(calls, 1);
 });
+
+test('no CaseLens deadline is attached; a provider gateway timeout is reported without retry', async () => {
+  const controller = new AbortController();
+  const calls=[];
+  await assert.rejects(analyse('Alice met Bob', extraction(), settings(), {
+    signal: controller.signal,
+    fetchImpl: fetchScript([new Response('gateway timeout',{status:504})],calls),
+  }), {code:'PROVIDER_TIMEOUT'});
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].options.signal,controller.signal);
+});
