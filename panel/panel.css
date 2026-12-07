@@ -1,4 +1,5 @@
 :root {
+  scrollbar-gutter: stable;
   color-scheme: dark;
   font-family: system-ui, sans-serif;
   background: #111418;
@@ -10,7 +11,6 @@
 }
 
 body {
-  min-width: 320px;
   margin: 0;
   background: #111418;
 }
@@ -105,11 +105,16 @@ select:focus-visible {
 .chart-host {
   position: relative;
   min-height: 200px;
+  min-width: 0;
+  margin-bottom: 12px;
 }
 .chart {
   display: block;
   max-width: 100%;
   overflow: visible;
+}
+.entity-graph {
+  overflow: hidden;
 }
 .entity-node,
 .relation,
@@ -249,3 +254,33 @@ select:focus-visible {
 .confirmation-card pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
 
+
+.finding-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+  display: grid;
+  gap: 8px;
+}
+.finding-card {
+  border: 1px solid #394553;
+  background: #1d252e;
+  border-radius: 8px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+.finding-meta { margin: 0 0 5px; color: #b4c5d7; font-size: 12px; }
+.finding-summary { margin: 0; font-weight: 600; }
+.finding-evidence {
+  border-left: 2px solid #819bb7;
+  margin: 8px 0 0;
+  padding-left: 8px;
+  color: #c6d2de;
+}
+.claim-overview summary { cursor: pointer; margin-bottom: 8px; }
+.timeline-chart { overflow: hidden; }
+.reset-timeline { margin-top: 4px; }
+
+.finding-source { margin: 6px 0 0; }
+.finding-source a { color: #a8d2ff; }
+.export-raw:not([hidden]) { margin: 8px 0 0; width: 100%; }

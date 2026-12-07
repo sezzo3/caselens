@@ -1,6 +1,7 @@
 import { createCaseFlow } from './case-flow.js';
 import { createChartView, renderFailure, createConfirmation } from './view.js';
 import { createBridgeView } from './bridge-view.js';
+import { formatPublicJson } from './export.js';
 
 let bridgeView;
 async function bridgeMessage(message) {
@@ -69,8 +70,13 @@ async function renderAnalysis(result) {
   document.querySelector('#clear-case').disabled = true;
   try { await caseFlow.accept(result); }
   finally { document.querySelector('#clear-case').disabled = false; }
-  status.textContent = `Analysis complete: ${result.analysis.entities.length} entities, ${result.analysis.events.length} events, ${result.analysis.claims.length} claims. ${summary(result.extraction)}`;
-  previewContent.textContent = JSON.stringify(result.analysis, null, 2);
+  const state = result.discardedFindings > 0
+    ? `Partial analysis (${result.discardedFindings} findings omitted because they failed validation)`
+    : 'Analysis complete';
+  const coverage = result.coverage && result.coverage.selected < result.coverage.total
+    ? ` Reviewed ${result.coverage.selected} of ${result.coverage.total} captured passages (input limit).` : '';
+  status.textContent = `${state}: ${result.analysis.entities.length} entities, ${result.analysis.events.length} events, ${result.analysis.claims.length} claims.${coverage} ${summary(result.extraction)}`;
+  previewContent.textContent = formatPublicJson(result.analysis);
   preview.hidden = false;
 
 }
@@ -78,7 +84,7 @@ async function renderAnalysis(result) {
 function renderExtraction(result) {
   status.textContent = summary(result);
   const pages = result.kind === 'html-multipage' ? result.pages : [result];
-  previewContent.textContent = JSON.stringify({
+  previewContent.textContent = formatPublicJson({
     url: result.url,
     kind: result.kind,
     capture: result.capture,
@@ -90,7 +96,7 @@ function renderExtraction(result) {
       tables: page.tables,
       recordSets: page.recordSets,
     })),
-  }, null, 2);
+  });
   preview.hidden = false;
 }
 
@@ -105,8 +111,9 @@ analyse.addEventListener('click', async () => {
   try {
     const prepared = await chrome.runtime.sendMessage({ type: 'PREPARE_ANALYSIS', toolContext: bridgeView.takeContext() });
     if (generation !== analysisGeneration) return;
-    if (!prepared?.ok) { renderFailure(previewContent,prepared || {error:'Could not prepare analysis'},()=>chrome.runtime.openOptionsPage()); preview.hidden=false; status.textContent='Analysis could not start.'; return; }
+    if (!prepared?.ok) { renderFailure(previewContent,prepared || {error:'Could not prepare analysis'},()=>chrome.runtime.openOptionsPage()); preview.hidden=false; preview.open=true; status.textContent='Analysis could not start.'; return; }
     const approval = prepared.result.required ? await confirmation.ask(prepared.result) : {allowed:true,remember:false};
+    if (generation !== analysisGeneration) return;
     const response = await chrome.runtime.sendMessage({ type:'ANALYSE_ACTIVE_TAB', id:prepared.result.id, ...approval });
     if (generation !== analysisGeneration) return;
     if (!approval.allowed) { status.textContent='Analysis cancelled. No page data sent.'; return; }
@@ -126,31 +133,52 @@ analyse.addEventListener('click', async () => {
 
 document.querySelector('#options-button').addEventListener('click', () => chrome.runtime.openOptionsPage());
 
+let captureRequest = null;
+function resetPreview() {
+  preview.hidden=true;
+  preview.open=false;
+  previewContent.replaceChildren();
+}
 start.addEventListener('click', async () => {
+  const requestId = captureRequest = crypto.randomUUID();
+  resetPreview();
   capturing(true);
   status.textContent = 'Capture started';
-  const response = await chrome.runtime.sendMessage({ type: 'START_CAPTURE', mode: mode.value });
-  capturing(false);
-  if (response?.ok) {
+  try {
+    const response=await chrome.runtime.sendMessage({type:'START_CAPTURE',mode:mode.value,requestId});
+    if(captureRequest!==requestId)return;
+    if(!response?.ok)throw new Error(response?.error || 'unknown error');
     renderExtraction(response.result);
     status.textContent += `; stop=${response.result.capture.stopReason || 'complete'}`;
-  } else {
-    status.textContent = `Capture failed: ${response?.error || 'unknown error'}`;
+  } catch(error) {
+    if(captureRequest!==requestId)return;
+    resetPreview();
+    status.textContent=`Capture failed: ${error.message}`;
+  } finally {
+    if(captureRequest===requestId) {captureRequest=null;capturing(false);}
   }
 });
 
 stop.addEventListener('click', async () => {
-  await chrome.runtime.sendMessage({ type: 'STOP_CAPTURE' });
-  capturing(false);
-  status.textContent = 'Capture cancelled';
+  const requestId=captureRequest;
+  captureRequest=null;
+  resetPreview();
+  try {
+    const result=await chrome.runtime.sendMessage({type:'STOP_CAPTURE',requestId});
+    if(!captureRequest)status.textContent=result?.ok?'Capture cancelled':'Capture could not be stopped.';
+  } catch {
+    if(!captureRequest)status.textContent='Capture could not be stopped.';
+  } finally {if(!captureRequest)capturing(false);}
 });
 
-chrome.runtime.onMessage.addListener((message) => {
-  if (message?.type !== 'CAPTURE_PROGRESS') return;
-  const capture = message.capture;
-  progress.max = capture.mode === 'pagination' ? capture.caps.maxPages : capture.caps.maxRows;
-  progress.value = capture.progress;
-  status.textContent = `Capture ${capture.progress} ${capture.mode === 'pagination' ? 'pages' : 'rows'}`;
+chrome.runtime.onMessage.addListener((message,sender) => {
+  if(sender?.id!==chrome.runtime.id || message?.type!=='CAPTURE_PROGRESS'
+    || !captureRequest || message.requestId!==captureRequest)return;
+  const capture=message.capture;
+  if(!Number.isFinite(capture?.progress) || !Number.isFinite(capture.maxProgress))return;
+  progress.max=capture.maxProgress;
+  progress.value=capture.progress;
+  status.textContent=`Capture ${capture.progress} ${capture.mode==='pagination'?'pages':'rows'}`;
 });
 
 const caseSelector = document.querySelector('#case-selector');
@@ -168,11 +196,26 @@ async function manageCase(action) {
   analyse.disabled = caseSelector.disabled = newCase.disabled = document.querySelector('#clear-case').disabled = true;
   try {
     await action(); await refreshCases();
+    const demo=document.querySelector('#demo-button');
+    if(demo){demo.dataset.open='no';demo.textContent='Try demo';}
     previewContent.replaceChildren(); preview.hidden = true;
   } catch(error) { status.textContent = `Case operation failed: ${error.message}`; }
   finally { analyse.disabled = caseSelector.disabled = newCase.disabled = document.querySelector('#clear-case').disabled = false; }
 }
 await manageCase(() => caseFlow.init());
+const demoButton=document.querySelector('#demo-button');
+demoButton.addEventListener('click',async()=>{
+  if(analyse.disabled)return;
+  if(demoButton.dataset.open==='yes'){
+    await manageCase(()=>caseFlow.select(caseFlow.activeId));
+    return;
+  }
+  demoButton.dataset.open='yes';
+  demoButton.textContent='Back to my case';
+  resetPreview();
+  await chartView.showDemo();
+  status.textContent='Demo only. No provider request was made.';
+});
 newCase.addEventListener('click', () => manageCase(async () => {
   await caseFlow.newCase(caseName.value); caseName.value = ''; status.textContent = 'New empty case ready.';
 }));
@@ -180,7 +223,8 @@ caseSelector.addEventListener('change', () => manageCase(async () => {
   await caseFlow.select(caseSelector.value); status.textContent = 'Stored case loaded.';
 }));
 document.querySelector('#clear-case').addEventListener('click', () => manageCase(async () => {
-  analysisGeneration++; confirmation.cancel(); bridgeView.clearContext();
+  analysisGeneration++; captureRequest=null; capturing(false); resetPreview();
+  confirmation.cancel(); bridgeView.clearContext();
   await chrome.runtime.sendMessage({type:'CANCEL_ANALYSIS'});
   await caseFlow.clear();
   status.textContent = 'Case cleared. Other cases and downloaded exports are not removed.';

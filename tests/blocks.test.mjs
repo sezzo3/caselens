@@ -87,3 +87,83 @@ test('P2-A: full extractPage removes the paywall without revealing hidden text',
   assert.doesNotMatch(result.text, /BOILERPLATE_SENTINEL|HIDDEN_SENTINEL/);
   assert.equal(result.blocks.some((block) => /HIDDEN_SENTINEL/.test(block.text)), false);
 });
+
+test('computed-hidden content is removed before parsing, without changing the live DOM', () => {
+  const {document} = parseHTML('<html><body><main><p>Visible <strong>CaseLens</strong>, not hidden.</p><section class="off"><p>INVISIBLE_SENTINEL</p></section></main></body></html>');
+  const result = extractPage(document,{url,Defuddle:null,Readability:null,styleOf:element=>({display:element.matches('.off')?'none':'block'})});
+  assert.deepEqual(result.blocks.map(block=>block.text),['Visible CaseLens, not hidden.']);
+  assert.doesNotMatch(result.text,/INVISIBLE_SENTINEL/);
+  assert.ok(document.querySelector('.off'));
+});
+
+test('ordinary articles keep headings, numbered paragraphs and inline emphasis as prose', () => {
+  const {document} = parseHTML('<html><body><main><h1>Case chronology</h1>'+
+    Array.from({length:5},(_,i)=>'<p>Paragraph '+i+' says Alice <strong>met Bob</strong> in April.</p>').join('')+
+    '</main></body></html>');
+  const r=extractPage(document,{url,Defuddle:null,Readability:null});
+  assert.equal(r.recordSets.length,0);
+  assert.equal(r.blocks.length,6);
+  assert.equal(r.blocks[0].text,'Case chronology');
+  assert.equal(r.blocks[5].text,'Paragraph 4 says Alice met Bob in April.');
+});
+
+test('an oversized paragraph yields bounded valid evidence instead of dropping the whole paragraph', async () => {
+  const {validateExtraction}=await import('../src/extract/contract.js');
+  const {document}=parseHTML('<html><body><main><h1>Heading</h1><p>'+ 'Visible dated evidence. '.repeat(4200)+'</p></main></body></html>');
+  const r=extractPage(document,{url,Defuddle:null,Readability:null});
+  assert.equal(validateExtraction(r),true);
+  assert.ok(r.blocks.length>4 && r.omittedBlocks>0 && r.truncated);
+  assert.match(r.text,/Visible dated evidence/);
+  assert.ok(r.blocks.every(block=>r.text.includes(block.text)));
+  assert.ok(r.text.length<=60000);
+});
+
+test('div-wrapped and section-wrapped prose retains headings and words around emphasis', async () => {
+  const html='<html><body><main><h1>Case chronology</h1>'+
+    Array.from({length:5},(_,i)=>'<div><p>Alice <strong>met Bob '+i+'</strong> in April.</p></div>').join('')+
+    Array.from({length:4},(_,i)=>'<section><h2>Chapter '+i+'</h2><p>News from the hearing '+i+'.</p></section>').join('')+
+    '</main></body></html>';
+  const extracted=extractPage(parseHTML(html).document,{url,Defuddle:null,Readability:null});
+  assert.equal(extracted.recordSets.length,0);
+  assert.ok(extracted.blocks.some(b=>b.text==='Alice met Bob 0 in April.'));
+  assert.ok(extracted.blocks.some(b=>b.text==='Chapter 3'));
+});
+
+test('a large structured table remains valid, retains later rows, and discloses clipping or omissions', async () => {
+  const {validateExtraction}=await import('../src/extract/contract.js');
+  const title='Caption'.repeat(500), heading='Heading'.repeat(150), big='Long primary text. '.repeat(310);
+  const rows=Array.from({length:500},(_,i)=>'<tr><td>Case '+i+'</td><td>'+big+'</td></tr>').join('');
+  const {document}=parseHTML('<html><body><main><table><caption>'+title+'</caption><tr><th>'+heading+'</th><th>Evidence</th></tr>'+rows+'</table></main></body></html>');
+  const extracted=extractPage(document,{url,Defuddle:null,Readability:null});
+  assert.equal(validateExtraction(extracted),true);
+  assert.ok(extracted.truncated);
+  assert.ok(extracted.extraction.warnings.some(w=>w.startsWith('structured-rows-omitted:')));
+  assert.ok(extracted.extraction.warnings.includes('structured-value-limit-reached'));
+  assert.ok(extracted.tables[0].rows.length>2);
+});
+
+test('an oversized serialized table row does not prevent retaining a following small row', () => {
+  const output=serializeExtraction({tables:[{id:'t0',caption:'Evidence',path:'table',columns:['Value'],rows:[
+    {Value:'X'.repeat(2000)},{Value:'It was later confirmed.'},
+  ]}]},{maxChars:160});
+  assert.equal(output.truncated,true);
+  assert.equal(output.omittedRows,1);
+  assert.match(output.text,/It was later confirmed/);
+  assert.equal(output.tables[0].rows.length,1);
+});
+
+test('plain text runs around child paragraphs and article siblings survive in order', () => {
+  const {document}=parseHTML('<html><body><main><h1>Case chronology</h1><section>Direct lead <strong>with emphasis</strong>.<p>Quoted paragraph.</p>Direct tail.</section><article><span>Short bare article.</span></article></main></body></html>');
+  const result=extractPage(document,{url,Defuddle:null,Readability:null});
+  assert.deepEqual(result.blocks.map(b=>b.text),['Case chronology','Direct lead with emphasis.','Quoted paragraph.','Direct tail.','Short bare article.']);
+});
+
+test('a record set keeps the observed total when only 500 rows are retained', async () => {
+  const {validateExtraction}=await import('../src/extract/contract.js');
+  const {document}=parseHTML('<html><body><main><section>'+Array.from({length:620},(_,i)=>'<article><h2>Case '+i+'</h2><time datetime="2026-01-01">January 1</time><span>$'+i+'</span></article>').join('')+'</section></main></body></html>');
+  const result=extractPage(document,{url,Defuddle:null,Readability:null});
+  assert.equal(result.recordSets[0].itemCount,620);
+  assert.equal(result.recordSets[0].rows.length,500);
+  assert.equal(validateExtraction(result),true);
+  assert.ok(result.truncated);
+});

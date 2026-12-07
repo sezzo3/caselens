@@ -2,7 +2,7 @@ import { MAX_RAW_RESPONSE_BYTES } from './schema.js';
 
 const PRESETS = Object.freeze({
   llmgate: Object.freeze({
-    baseUrl: 'https://api.llmgate.co/v1',
+    baseUrl: 'https://llmgate.co/v1',
     defaultModel: 'zai_coding_openai/glm-5.3-flash',
     api: 'openai',
   }),
@@ -47,7 +47,7 @@ export function resolveProvider(id, settings = {}) {
 }
 
 function isLoopback(hostname) {
-  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]' || hostname === '::1';
+  return hostname === '127.0.0.1' || hostname === 'localhost';
 }
 
 /**

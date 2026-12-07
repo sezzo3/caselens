@@ -1,15 +1,26 @@
+import { validateExtraction } from './extract/contract.js';
+import { ensureStorageRoom } from './store.js';
+import { discoverModels } from './provider-models.js';
 import { AnalysisGate } from './confirmation-session.js';
 import { BridgeClient } from '../panel/bridge.js';
 import { CaptureSession } from './capture/session.js';
+import { withStructuredEvidence } from './prompts.js';
 import { analyse, buildPageFacts } from './llm.js';
 import { routeExtraction, tabUrlError, friendlyAnalysisError } from './pdf/router.js';
 
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+// Let Chrome dispatch the real action click so it grants activeTab first.
+function useExplicitAction() {
+  return chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: false });
+}
+chrome.runtime.onInstalled.addListener(useExplicitAction);
+chrome.runtime.onStartup?.addListener(useExplicitAction);
+chrome.action.onClicked.addListener((tab) => {
+  if (Number.isInteger(tab?.id)) return chrome.sidePanel.open({ tabId: tab.id });
 });
 
 const analysisGate = new AnalysisGate();
 let tunnelPort = null;
+let tunnelSettings = null;
 const analysisSettings = async () => ({...await chrome.storage.local.get(['provider','apiKey','model','baseUrl','ssh']),tunnelPort});
 const bridge = new BridgeClient({ onStatus(status) {
   if (status !== 'connected') tunnelPort = null;
@@ -85,23 +96,35 @@ async function extractActiveTab() {
   try {
     [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id) throw new Error('No active tab is available.');
-    const restricted = tabUrlError(tab.url || '');
+    if (!tab.url) throw new Error('CaseLens cannot read this tab yet. Click the CaseLens toolbar icon on the page you want to analyse, then try again.');
+    const restricted = tabUrlError(tab.url);
     if (restricted) throw new Error(restricted);
     let route = routeExtraction({ url: tab.url });
     if (route.kind === 'html') {
       const embedUrl = await findPdfEmbed(tab.id);
       route = routeExtraction({ url: tab.url, embedUrl });
     }
-    return route.kind === 'pdf' ? await extractDirectPdf(route.url) : await extractHtml(tab.id);
+    if (route.kind !== 'pdf') return await extractHtml(tab.id);
+    const pdf = await extractDirectPdf(route.url);
+    if (!pdf.text) {
+      const noText = pdf.extraction?.warnings?.includes('no-text-layer-ocr-not-supported');
+      throw new Error(noText
+        ? (pdf.truncated ? 'No readable PDF text was found in the pages checked. Some pages were not read. CaseLens does not perform OCR.' : 'This PDF has no readable text layer. CaseLens does not perform OCR.')
+        : 'The PDF could not be captured within the extraction limits.');
+    }
+    return pdf;
   } catch (error) {
     throw new Error(friendlyAnalysisError(error, tab?.url || ''));
   }
 }
 
 async function prepareAnalysis(toolContext) {
+  await ensureStorageRoom(chrome.storage.local);
   if (toolContext !== undefined && (typeof toolContext !== 'string' || toolContext.length > 262144)) throw new Error('Invalid tool context');
   const [before] = await chrome.tabs.query({active:true,currentWindow:true});
-  const extraction = await extractActiveTab();
+  const captured = await extractActiveTab();
+  if(!validateExtraction(captured))throw new Error('The page could not be represented within CaseLens’s extraction limits. No page data was sent.');
+  const extraction = withStructuredEvidence(captured);
   const [after] = await chrome.tabs.query({active:true,currentWindow:true});
   if (before?.id !== after?.id || before?.windowId !== after?.windowId || before?.url !== after?.url) throw new Error('Active page changed during extraction; try again.');
   const settings = await analysisSettings();
@@ -116,22 +139,38 @@ async function analyseActiveTab(message) {
   const {extraction,toolContext} = analysisGate.consume(message.id,message,settings,tab);
   if (toolContext !== undefined && (typeof toolContext !== 'string' || toolContext.length > 262144)) throw new Error('Invalid tool context');
   if (settings.provider === 'ssh' && (!tunnelPort || bridge.status !== 'connected')) throw new Error('SSH tunnel not connected — is the bridge running?');
-  let modelAnalysis;
+  let modelAnalysis, coverage, discardedFindings = 0;
   try { modelAnalysis = await analyse(extraction.text, { ...extraction, toolContext }, {
     ...settings, tunnelPort, provider: settings.provider || 'llmgate',
-  }); } catch (error) { error.extraction = extraction; throw error; }
+  }, { onPartial: count => { discardedFindings = count; }, onCoverage: value => { coverage = value; } }); } catch (error) { error.extraction = extraction; throw error; }
   // Model assertions can never supply page_facts; only extractor metadata is used.
-  return { extraction, analysis: { ...modelAnalysis, page_facts: buildPageFacts(extraction) } };
+  return { extraction, discardedFindings, coverage, analysis: { ...modelAnalysis, page_facts: buildPageFacts(extraction) } };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || sender.tab || sender.url !== chrome.runtime.getURL('panel/index.html')) return false;
+  if (sender.id !== chrome.runtime.id) return false;
+  if (message?.type === 'OPTIONS_DISCOVER_SSH_MODELS' && sender.url === chrome.runtime.getURL('src/options.html')) {
+    (async () => {
+      const { provider, ssh } = await chrome.storage.local.get(['provider', 'ssh']);
+      if (provider !== 'ssh' || !tunnelPort || bridge.status !== 'connected' || tunnelSettings !== JSON.stringify(ssh)) {
+        throw new Error('Open the configured SSH tunnel in the CaseLens side panel first.');
+      }
+      return discoverModels('ssh', { tunnelPort });
+    })().then(models => sendResponse({ ok: true, models }))
+      .catch(error => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+  if (sender.tab || sender.url !== chrome.runtime.getURL('panel/index.html')) return false;
   if (message?.type === 'BRIDGE_CONNECT' || message?.type === 'BRIDGE_RPC') {
     (async () => {
       if (message.type === 'BRIDGE_CONNECT') return connectBridge();
       if (bridge.status !== 'connected' || !BRIDGE_METHODS.has(message.method)) throw new Error('Bridge request unavailable');
+      const ssh = message.method === 'tunnel/open' ? (await chrome.storage.local.get('ssh')).ssh : null;
       const result = await bridge.request(message.method, message.params);
-      if (message.method === 'tunnel/open' && result.status === 'up') tunnelPort = result.port;
+      if (message.method === 'tunnel/open' && result.status === 'up') {
+        tunnelPort = result.port;
+        tunnelSettings = JSON.stringify(ssh);
+      }
       if (message.method === 'tunnel/close' || (message.method === 'tunnel/status' && result.status !== 'up')) tunnelPort = null;
       return result;
     })().then(result => sendResponse({ ok: true, result }))
@@ -157,17 +196,19 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     (async () => {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab?.id || !/^https?:/.test(tab.url || '')) throw new Error('Capture requires an active HTTP(S) tab');
+      if (captureSession) throw new Error('A capture is already in progress.');
       captureSession = new CaptureSession(chrome, {
         tabId: tab.id, url: tab.url, mode: message.mode, pickedSelector: message.pickedSelector || null,
-        onProgress: (capture) => chrome.runtime.sendMessage({ type: 'CAPTURE_PROGRESS', capture }).catch(() => {}),
+        onProgress: (capture) => chrome.runtime.sendMessage({ type:'CAPTURE_PROGRESS', capture, requestId:message.requestId }).catch(() => {}),
       });
-      const result = await captureSession.start();
-      sendResponse({ ok: true, result });
+      try { sendResponse({ ok: true, result: await captureSession.start() }); }
+      finally { captureSession = null; }
     })().catch((error) => sendResponse({ ok: false, error: error.message, rawOutput: error.rawOutput, extraction: error.extraction }));
     return true;
   }
   if (message?.type === 'STOP_CAPTURE') {
-    captureSession?.cancel().then(() => sendResponse({ ok: true }));
+    Promise.resolve(captureSession?.cancel()).then(() => sendResponse({ ok: true }),
+      () => sendResponse({ ok: false, error: 'Could not stop capture' }));
     return true;
   }
   return false;

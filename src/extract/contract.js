@@ -42,14 +42,19 @@ function nullableString(value) {
   return value === null || boundedString(value);
 }
 
-function isHttpUrl(value) {
-  if (!boundedString(value, 2_048)) return false;
+function isHttpUrl(value, max = 2_048) {
+  if (!boundedString(value, max)) return false;
   try {
     const parsed = new URL(value);
     return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && !parsed.username && !parsed.password;
   } catch {
     return false;
   }
+}
+
+function isSourceUrl(value) {
+  if (isHttpUrl(value,8192)) return true;
+  return boundedString(value,8192) && /^file:\/\/\//i.test(value);
 }
 
 function safeRaw(value, state = { nodes: 0 }, depth = 0) {
@@ -116,16 +121,16 @@ function validRecordSets(recordSets) {
   if (!Array.isArray(recordSets) || recordSets.length > EXTRACTION_LIMITS.maxRecordSets) return false;
   return recordSets.every((set) => {
     if (!exactKeys(set, ['id', 'path', 'itemCount', 'columns', 'rows'])) return false;
-    if (!boundedString(set.id) || !boundedString(set.path) || !Number.isInteger(set.itemCount) || set.itemCount < 0 || set.itemCount > 500) return false;
+    if (!boundedString(set.id) || !boundedString(set.path) || !Number.isSafeInteger(set.itemCount) || set.itemCount < 0) return false;
     if (!Array.isArray(set.columns) || set.columns.length > 50 || !set.columns.every((column) => boundedString(column, 200))) return false;
-    return Array.isArray(set.rows) && set.rows.length <= 500 && set.rows.every((row) => isObject(row) && Object.keys(row).length <= 50 && safeRaw(row));
+    return Array.isArray(set.rows) && set.rows.length <= 500 && set.rows.length <= set.itemCount && set.rows.every((row) => isObject(row) && Object.keys(row).length <= 50 && safeRaw(row));
   });
 }
 
 /** Validate the strict, resource-bounded PageExtraction serialization boundary. */
 export function validateExtraction(value) {
   if (!exactKeys(value, TOP_KEYS) || value.schemaVersion !== 1 || !['html', 'pdf'].includes(value.kind)) return false;
-  if (!isHttpUrl(value.url) || (value.canonicalUrl !== null && !isHttpUrl(value.canonicalUrl))) return false;
+  if (!isSourceUrl(value.url) || (value.canonicalUrl !== null && !isHttpUrl(value.canonicalUrl, 8192))) return false;
   if (!boundedString(value.title) || !boundedString(value.lang, 100) || !nullableString(value.siteName) || !nullableString(value.author)) return false;
   if (!nullableString(value.publishedAt) || !nullableString(value.modifiedAt) || !nullableString(value.description)) return false;
   if (!SOURCE_TYPES.has(value.sourceType)) return false;
@@ -135,12 +140,12 @@ export function validateExtraction(value) {
   for (const block of value.blocks) {
     if (!exactKeys(block, ['id', 'type', 'text', 'path', 'sourceUrl', 'pageNumber'])) return false;
     if (!boundedString(block.id, 100) || !BLOCK_TYPES.has(block.type) || !boundedString(block.text, EXTRACTION_LIMITS.maxTextChars)) return false;
-    if (!boundedString(block.path, 2_000) || !isHttpUrl(block.sourceUrl)) return false;
+    if (!boundedString(block.path, 2_000) || !isSourceUrl(block.sourceUrl)) return false;
     if (!(block.pageNumber === null || (Number.isInteger(block.pageNumber) && block.pageNumber > 0 && block.pageNumber <= 100))) return false;
   }
   if (!validTables(value.tables) || !validRecordSets(value.recordSets)) return false;
   if (!boundedString(value.text, EXTRACTION_LIMITS.maxTextChars)) return false;
-  if (typeof value.truncated !== 'boolean' || !Number.isInteger(value.omittedBlocks) || value.omittedBlocks < 0 || value.omittedBlocks > EXTRACTION_LIMITS.maxBlocks) return false;
+  if (typeof value.truncated !== 'boolean' || !Number.isInteger(value.omittedBlocks) || value.omittedBlocks < 0 || !Number.isSafeInteger(value.omittedBlocks)) return false;
   if (!exactKeys(value.extraction, ['strategy', 'confidence', 'warnings']) || !STRATEGIES.has(value.extraction.strategy) || !CONFIDENCE.has(value.extraction.confidence)) return false;
   return Array.isArray(value.extraction.warnings) && value.extraction.warnings.length <= 50
     && value.extraction.warnings.every((warning) => boundedString(warning, 500));

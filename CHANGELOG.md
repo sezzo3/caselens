@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.1.2 — development build
+
+- Added **Test connection** and a model dropdown populated from the chosen provider. Model discovery sends no page text or analysis prompt.
+- A saved API key is no longer reused when switching to a different provider or endpoint.
+- Previous fixes included in this candidate: clickable offline HTML case reports, separate JSON downloads, an explicit no-key demo, improved extraction of tables and repeated records, tighter evidence validation, and clearer review disclosures.
+- The Chrome Web Store submission remains pending.
+
 ## v0.1.0 candidate — untagged
 
 Manual Chrome dogfood, P1 triage and release sign-off are pending. This is an implementation inventory, not a claim of end-to-end acceptance. See [README](README.md) for current integration gaps and [manual checklist](docs/DOGFOOD.md).

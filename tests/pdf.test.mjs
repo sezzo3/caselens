@@ -86,3 +86,46 @@ test('PDF serialization stops at a complete-line character boundary', async () =
   assert.ok(result.blocks.length > 0 && result.blocks.length < 8);
   assert.ok(result.extraction.warnings.includes('text-budget-reached'));
 });
+
+test('oversized PDFs still read their first 100 pages and disclose the page cap', async () => {
+  const read = [];
+  const result = await extractPdf('https://example.test/large.pdf',{getDocument(){return {
+    promise:Promise.resolve({numPages:101,async getPage(page){read.push(page);return {
+      async getTextContent(){return {items:[{str:'Visible PDF excerpt '+page}]};}, cleanup(){},
+    };}}), async destroy(){},
+  };}});
+  assert.equal(read.length,100);
+  assert.equal(result.blocks.at(-1).pageNumber,100);
+  assert.equal(result.truncated,true);
+  assert.ok(result.extraction.warnings.includes('pdf-page-limit-reached'));
+  assert.ok(!result.extraction.warnings.includes('no-text-layer-ocr-not-supported'));
+});
+
+test('a very long PDF line is captured in chunks; unvisited pages are disclosed', async () => {
+  const fake={getDocument(){return {promise:Promise.resolve({numPages:4,async getPage(){return {
+    async getTextContent(){return {items:[{str:'Visible evidence on the record. '.repeat(600)}]};}, cleanup(){},
+  };}}),async destroy(){}};}};
+  const result=await extractPdf('https://example.test/large.pdf',fake,{maxChars:4800});
+  assert.ok(result.blocks.length>=2 && result.text.includes('Visible evidence'));
+  assert.ok(result.extraction.warnings.includes('pdf-pages-not-read:3'));
+  assert.ok(!result.extraction.warnings.includes('no-text-layer-ocr-not-supported'));
+  assert.equal(validateExtraction(result),true);
+});
+
+test('PDF download limit aborts during loading',async()=>{
+  let cleaned=false;
+  const task={promise:new Promise(()=>{}),async destroy(){cleaned=true;}};
+  const fake={getDocument(){setTimeout(()=>task.onProgress({loaded:51,total:51}),0);return task;}};
+  await assert.rejects(extractPdf('https://example.test/large.pdf',fake,{maxBytes:50,timeoutMs:200}),/download limit/);
+  assert.equal(cleaned,true);
+});
+
+test('PDF advertised download length is checked even with no progress callback',async()=>{
+  const task={promise:Promise.resolve({numPages:0,getDownloadInfo:()=>Promise.resolve({length:51})}),async destroy(){}};
+  await assert.rejects(extractPdf('https://example.test/large.pdf',{getDocument:()=>task},{maxBytes:50}),/download limit/);
+});
+
+test('PDF extraction timeout survives a stuck cleanup task',async()=>{
+  const task={promise:new Promise(()=>{}),destroy:()=>new Promise(()=>{})};
+  await assert.rejects(extractPdf('https://example.test/slow.pdf',{getDocument:()=>task},{timeoutMs:15}),/time limit/);
+});

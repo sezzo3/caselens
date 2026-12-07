@@ -6,6 +6,11 @@ const MAX_ROWS = 500;
 const DEFAULT_TEXT_BUDGET = 60_000;
 const layoutPattern = /(?:^|[\s_-])(?:layout|presentation|nested-menu|menu|navigation)(?:$|[\s_-])/i;
 
+function crop(text,limit) {
+  const end=text.length>limit && /[\uD800-\uDBFF]/.test(text[limit-1])?limit-1:limit;
+  return text.slice(0,end);
+}
+
 function positiveInteger(value, fallback = 1) {
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
@@ -55,13 +60,14 @@ function expandRows(rows, styleOf) {
 }
 
 function uniqueHeaders(header, columnCount) {
-  const used = new Map();
-  return Array.from({ length: columnCount }, (_, index) => {
-    const base = normalizeText(header[index]) || `column_${index + 1}`;
-    const key = base.toLocaleLowerCase();
-    const count = (used.get(key) || 0) + 1;
-    used.set(key, count);
-    return count === 1 ? base : `${base}_${count}`;
+  const used = new Set();
+  return Array.from({length:columnCount},(_,index)=>{
+    let base=crop(normalizeText(header[index]),184) || `column_${index+1}`;
+    if(['__proto__','prototype','constructor','image','src','srcset','logo','video','audio'].includes(base.toLowerCase()))base=`column_${index+1}`;
+    let label=base;
+    for(let suffix=2;used.has(label.toLowerCase());suffix++)label=`${base}_${suffix}`;
+    used.add(label.toLowerCase());
+    return label;
   });
 }
 
@@ -132,31 +138,34 @@ function readTable(table, index, styleOf) {
   if (!data.length) return null;
 
   const limitedRows = data.slice(0, MAX_ROWS);
+  const cellLimit=Math.min(1800,Math.floor(22000/columnCount));
+  let clipped=caption.length>1600 || header.some(v=>v?.length>184);
   const rowObjects = limitedRows.map((row) => Object.fromEntries(columns.map((column, columnIndex) => [
     column,
-    row.cells[columnIndex] ?? '',
+    (()=>{const value=row.cells[columnIndex] ?? ''; clipped ||= value.length>cellLimit; return crop(value,cellLimit);})(),
   ])));
   const warnings = [];
+  if (clipped) warnings.push('structured-value-limit-reached');
   if (sawColumnOverflow || Math.max(...grid.map((row) => row.cells.length)) > MAX_COLUMNS) warnings.push('column-limit-reached');
   if (data.length > MAX_ROWS) warnings.push('row-limit-reached');
 
   return {
     table: {
       id: `t${index}`,
-      caption,
-      path: elementPath(table),
+      caption:crop(caption,1600),
+      path:crop(elementPath(table),1800),
       columns,
       rows: rowObjects,
     },
-    warnings,
+    warnings, omittedRows:Math.max(0,data.length-limitedRows.length),
   };
 }
 
-function candidateTables(document, root) {
+function candidateTables(document, root, fallback = true) {
   const inRoot = root
     ? [...(root.localName === 'table' ? [root] : []), ...root.querySelectorAll('table')]
     : [];
-  const source = inRoot.length ? inRoot : Array.from(document.querySelectorAll('table'));
+  const source = inRoot.length || !fallback ? inRoot : Array.from(document.querySelectorAll('table'));
   return source.filter((table, index) => source.indexOf(table) === index && !table.parentElement?.closest('table'));
 }
 
@@ -167,8 +176,9 @@ function addWarning(warnings, warning) {
 export function extractTables(document, options = {}) {
   const warnings = [];
   const tables = [];
-  const candidates = candidateTables(document, options.root);
+  const candidates = candidateTables(document, options.root, options.fallback);
   let overflowTable = false;
+  let omittedRows = 0;
 
   for (const element of candidates) {
     if (!isVisible(element, options.styleOf)) continue;
@@ -179,6 +189,7 @@ export function extractTables(document, options = {}) {
       break;
     }
     tables.push(result.table);
+    omittedRows += result.omittedRows;
     for (const warning of result.warnings) addWarning(warnings, warning);
   }
   if (overflowTable || tables.length >= MAX_TABLES && candidates.length > MAX_TABLES) addWarning(warnings, 'table-limit-reached');
@@ -193,17 +204,18 @@ export function extractTables(document, options = {}) {
       const cost = JSON.stringify(row).length + 1;
       if (textChars + cost > budget) {
         truncated = true;
-        break;
+        continue;
       }
       fittingRows.push(row);
       textChars += cost;
     }
     if (fittingRows.length !== table.rows.length) truncated = true;
+    omittedRows += table.rows.length-fittingRows.length;
     table.rows = fittingRows;
   }
   if (truncated) addWarning(warnings, 'text-budget-reached');
 
-  return { tables, warnings, textChars, truncated };
+  return { tables, warnings, textChars, truncated, omittedRows };
 }
 
 export default extractTables;

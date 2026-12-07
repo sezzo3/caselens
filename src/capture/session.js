@@ -86,17 +86,19 @@ export function reduceCapture(state, event) {
 function resultFor(state) {
   if (state.mode === 'pagination') {
     const serialized = serializePages(state.pages, { maxChars: CAPTURE_CAPS.maxChars });
-    return { kind: 'html-multipage', pages: serialized.pages, text: serialized.text, truncated: serialized.truncated, warnings: state.warnings, capture: publicState(state) };
+    return { kind: 'html-multipage', pages: serialized.pages, text: serialized.text, truncated: serialized.truncated, warnings: [...state.warnings,...(serialized.omittedRows ? [`structured-rows-omitted:${serialized.omittedRows}`] : [])], capture: publicState(state) };
   }
   const columns = Array.from(new Set(state.rows.flatMap((row) => Object.keys(row)))).slice(0, 50);
   const recordSets = state.rows.length ? [{ id: 'r0', path: '', itemCount: state.rows.length, columns, rows: state.rows.map((row) => Object.fromEntries(columns.map((column) => [column, row[column] ?? '']))) }] : [];
   const serialized = serializeExtraction({ blocks: [], tables: [], recordSets }, { maxChars: CAPTURE_CAPS.maxChars });
-  return { kind: 'html-multipage', pages: state.pages, text: serialized.text, truncated: serialized.truncated, warnings: state.warnings, capture: publicState(state) };
+  const pages = state.pages.slice(0, 1).map(page => ({...page, recordSets: serialized.recordSets}));
+  return { kind: 'html-multipage', pages, text: serialized.text, truncated: serialized.truncated || pages.some(page=>page.truncated), warnings: [...state.warnings,...(serialized.omittedRows ? [`structured-rows-omitted:${serialized.omittedRows}`] : [])], capture: publicState(state) };
 }
 
 function publicState(state) {
-  const { rowKeys, previousSample, ...safe } = state;
-  return { ...safe, pages: undefined, rows: undefined, progress: state.mode === 'pagination' ? state.pages.length : state.rows.length };
+  return {active:state.active,mode:state.mode,stopReason:state.stopReason,scrollCount:state.scrollCount,
+    maxProgress:state.mode==='pagination'?state.caps.maxPages:state.caps.maxRows,
+    progress: state.mode === 'pagination' ? state.pages.length : state.rows.length};
 }
 
 /**
@@ -109,24 +111,47 @@ export class CaptureSession {
     this.chrome = chromeApi;
     this.options = options;
     this.state = createCaptureState();
+    this.controller=new AbortController();
+    this.scrollKey=crypto.randomUUID();
   }
 
   async update(state) {
     this.state = state;
     const capture = publicState(state);
-    await this.chrome.storage.local.set({ caselensCapture: capture });
     this.options.onProgress?.(capture);
-    if (!state.active) await this.chrome.storage.local.set({ caselensCapture: { ...capture, result: resultFor(state) } });
+    // Keep raw page text and rows in memory only; return them to the requesting panel.
   }
 
-  async cancel() { await this.update(reduceCapture(this.state, { type: 'cancel' })); }
+  async cancel() {
+    await this.update(reduceCapture(this.state, { type: 'cancel' }));
+    this.controller.abort(new Error('Capture cancelled'));
+  }
 
-  execute(func, args = []) {
-    return this.chrome.scripting.executeScript({ target: { tabId: this.options.tabId }, func, args }).then((items) => items[0]?.result);
+  async operation(factory,{cancellable=true,timeout=this.options.operationTimeoutMs ?? 15000}={}){
+    const signal=this.controller.signal;
+    if(cancellable && signal.aborted)throw signal.reason;
+    let timer, cancel;
+    try {
+      const limit=new Promise((_,reject)=>{
+        timer=setTimeout(()=>reject(new Error('Capture operation timed out')),timeout);
+        if(cancellable){
+          cancel=()=>reject(signal.reason);
+          signal.addEventListener('abort',cancel,{once:true});
+        }
+      });
+      return await Promise.race([Promise.resolve().then(factory),limit]);
+    } finally {
+      clearTimeout(timer);
+      if(cancel)signal.removeEventListener('abort',cancel);
+    }
+  }
+
+  execute(func, args = [], limits) {
+    return this.operation(()=>this.chrome.scripting.executeScript({ target: { tabId: this.options.tabId }, func, args }),limits).then(items=>items[0]?.result);
   }
 
   async extract() {
-    const results = await this.chrome.scripting.executeScript({ target: { tabId: this.options.tabId }, files: ['src/extract.iife.js'] });
+    const results = await this.operation(()=>this.chrome.scripting.executeScript({ target: { tabId: this.options.tabId }, files: ['src/extract.iife.js'] }));
     return results[0]?.result;
   }
 
@@ -145,10 +170,14 @@ export class CaptureSession {
 
   async start() {
     await this.update(reduceCapture(this.state, { type: 'start', mode: this.options.mode, tabId: this.options.tabId, url: this.options.url }));
-    const onActivated = ({ tabId }) => { if (tabId !== this.options.tabId) this.cancel(); };
+    const onActivated = ({ tabId }) => { if (tabId !== this.options.tabId) void this.cancel().catch(()=>{}); };
     this.chrome.tabs.onActivated.addListener(onActivated);
     try {
       return this.options.mode === 'pagination' ? await this.runPagination() : await this.runInfiniteScroll();
+    } catch (error) {
+      if (this.controller.signal.aborted) return resultFor(this.state);
+      if (this.state.active) await this.update(stop(this.state,'capture-failed'));
+      throw error;
     } finally {
       this.chrome.tabs.onActivated.removeListener(onActivated);
     }
@@ -176,20 +205,33 @@ export class CaptureSession {
       await this.update(reduceCapture(this.state, { type: 'next', control: next }));
       if (!this.state.active) break;
       const completed = this.waitForComplete();
-      if (next.kind === 'anchor') await this.chrome.tabs.update(this.options.tabId, { url: next.href });
+      completed.catch(() => {}); // Navigation can fail before awaiting the completion event.
+      if (next.kind === 'anchor') await this.operation(()=>this.chrome.tabs.update(this.options.tabId, { url: next.href }));
       else if (this.options.pickedSelector) await this.execute((selector) => document.querySelector(selector)?.click(), [this.options.pickedSelector]);
       else { await this.update(stop(this.state, 'missing-next')); break; }
-      await completed;
+      await this.operation(()=>completed);
+      if (!this.state.active) break;
+      const tab = await this.operation(()=>this.chrome.tabs.get(this.options.tabId));
+      if (!tab?.url || new URL(tab.url).origin !== new URL(this.options.url).origin) {
+        await this.update(stop(this.state, 'cross-origin'));
+        break;
+      }
     }
     return resultFor(this.state);
   }
 
   async runInfiniteScroll() {
-    await this.execute(() => {
+    // A fresh tab does not have the extractor bundle yet. Harvest the
+    // initial DOM before the first scroll, then reuse the same isolated world.
+    const baseline = await this.extract();
+    if (!baseline) throw new Error('The page did not return an extraction result.');
+    if (!this.state.active) return resultFor(this.state);
+    this.state = {...this.state, pages:[baseline]};
+    await this.execute((key) => {
       const scrollables = Array.from(document.querySelectorAll('*')).filter((el) => el.scrollHeight > el.clientHeight);
-      globalThis.__caselensScroll = { x: scrollX, y: scrollY, ancestors: scrollables.map((el) => ({ el, left: el.scrollLeft, top: el.scrollTop })) };
-    });
-    const onUpdated = (tabId, changeInfo) => { if (tabId === this.options.tabId && changeInfo.url) this.cancel(); };
+      globalThis.__caselensScroll = { key, x: scrollX, y: scrollY, ancestors: scrollables.map((el) => ({ el, left: el.scrollLeft, top: el.scrollTop })) };
+    },[this.scrollKey]);
+    const onUpdated = (tabId, changeInfo) => { if (tabId === this.options.tabId && changeInfo.url) void this.cancel().catch(()=>{}); };
     this.chrome.tabs.onUpdated.addListener(onUpdated);
     try {
       while (this.state.active) {
@@ -203,6 +245,7 @@ export class CaptureSession {
           if (last) last.scrollIntoView({ block: 'end' }); else scrollTo(0, document.documentElement.scrollHeight);
           return { extraction, items: descriptors.length > 20 ? [...descriptors.slice(0, 10), ...descriptors.slice(-10)] : descriptors };
         });
+        if (!this.state.active) break;
         const extraction = harvest.extraction;
         if (!this.state.pages.length) this.state = { ...this.state, pages: [extraction] };
         const rows = extraction.recordSets.flatMap((set) => set.rows.map((row) => ({ ...row, sourceUrl: extraction.url })));
@@ -211,11 +254,12 @@ export class CaptureSession {
       }
     } finally {
       this.chrome.tabs.onUpdated.removeListener(onUpdated);
-      await this.execute(() => {
+      await this.execute((key) => {
         const saved = globalThis.__caselensScroll;
+        if(saved?.key!==key)return;
         if (saved) { scrollTo(saved.x, saved.y); for (const item of saved.ancestors) { item.el.scrollLeft = item.left; item.el.scrollTop = item.top; } }
         delete globalThis.__caselensScroll;
-      });
+      },[this.scrollKey],{cancellable:false,timeout:500}).catch(()=>{}); // tab may have closed or navigated
     }
     return resultFor(this.state);
   }

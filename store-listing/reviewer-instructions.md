@@ -1,0 +1,6 @@
+# CaseLens 0.1.1 reviewer instructions
+
+1. Open a normal public article in Chrome, click CaseLens in the toolbar, and select Try demo. The clearly labelled bundled demo displays the entity graph, timeline, claims, and correlations without an account, key, or network request to an AI provider. Demo data is not saved as a case.
+2. Choose Back to my case to leave demo mode. On a public article, Start capture runs on demand and displays a local preview; pagination follows a same-site Next link when available. Capture alone does not call an AI provider.
+3. To test live analysis, use Provider options to configure an API key you are authorised to use, or your own local OpenAI-compatible model on localhost. Choose Analyse this page on the public article and approve the displayed destination when prompted. The model returns data that is validated against the captured evidence. A successful analysis is saved in the selected local case.
+4. Export case saves one self-contained HTML report with linked charts and expanded timeline evidence. Raw JSON has a separate Download JSON button. Exports are local, unencrypted, and survive Clear case. The optional MCP companion app is not needed for these checks.

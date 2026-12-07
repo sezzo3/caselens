@@ -128,3 +128,71 @@ test('scroll samples include first/last ten text and rects and positions restore
   assert.equal(win.scrollY, 20);
   assert.equal(ancestor.scrollTop, 4);
 });
+
+test('infinite-scroll capture initialises the extractor and returns the collected rows in its page result', async () => {
+  const {CaptureSession} = await import('../src/capture/session.js');
+  const baseline = { ...page(1),recordSets:[{columns:['Name'],rows:[{Name:'First'}]}] };
+  let installed = false, capture;
+  const listeners = {addListener(){},removeListener(){}};
+  const chrome = {
+    storage:{local:{async set(){}}},
+    tabs:{onActivated:listeners,onUpdated:listeners},
+    scripting:{async executeScript({files,func}) {
+      if(files) { installed=true; return [{result:baseline}]; }
+      if(String(func).includes('const harvest')) throw new Error('Unexpected wrapper');
+      if(String(func).includes('const extraction')) {
+        assert.ok(installed);
+        return [{result:{extraction:{...baseline,recordSets:[{columns:['Name'],rows:[{Name:'Second'}]}]}, items:[]}}];
+      }
+      return [{}];
+    }},
+  };
+  capture = new CaptureSession(chrome,{tabId:7,mode:'infinite-scroll',url:baseline.url,onProgress(state){
+    if (state.active && state.scrollCount === 1) void capture.cancel();
+  }});
+  const result = await capture.start();
+  assert.equal(result.pages[0].recordSets[0].rows[0].Name,'Second');
+  assert.match(result.text,/Second/);
+});
+
+test('capture finishes with a failure status without saving raw evidence', async () => {
+  const {CaptureSession}=await import('../src/capture/session.js');
+  let saved;
+  const session=new CaptureSession({
+    storage:{local:{async set(){assert.fail('capture must not persist progress or evidence');}}},
+    tabs:{onActivated:{addListener(){},removeListener(){}}},
+    scripting:{async executeScript(){throw Error('No extraction available');}},
+  },{tabId:7,url:'https://example.test/',mode:'pagination',onProgress(value){saved=value;}});
+  await assert.rejects(session.start(),/No extraction available/);
+  assert.equal(saved.active,false);
+  assert.equal(saved.stopReason,'capture-failed');
+  assert.ok(!Object.hasOwn(saved,'result'));
+  assert.ok(!Object.hasOwn(saved,'startUrl'));
+});
+
+test('completed pagination returns page evidence and a usable progress total', async () => {
+  const {CaptureSession}=await import('../src/capture/session.js');
+  const extraction={...page(1),blocks:[{id:'b0',path:'main > p',type:'p',text:'Evidence on page one'}]};
+  const progress=[];
+  const session=new CaptureSession({
+    tabs:{onActivated:{addListener(){},removeListener(){}}},
+    scripting:{async executeScript(options){return [{result:options.files?extraction:null}];}},
+  },{tabId:7,url:extraction.url,mode:'pagination',onProgress:value=>progress.push(value)});
+  const result=await session.start();
+  assert.equal(result.capture.stopReason,'missing-next');
+  assert.match(result.text,/Evidence on page one/);
+  assert.ok(progress.some(p=>p.progress===1&&p.maxProgress===5));
+});
+
+test('stop releases a capture even if the browser never returns from script execution', async () => {
+  const {CaptureSession}=await import('../src/capture/session.js');
+  const session=new CaptureSession({
+    tabs:{onActivated:{addListener(){},removeListener(){}}},
+    scripting:{executeScript(){return new Promise(()=>{});}},
+  },{tabId:7,url:page(1).url,mode:'pagination'});
+  const pending=session.start();
+  await new Promise(resolve=>setImmediate(resolve));
+  await session.cancel();
+  const result=await pending;
+  assert.equal(result.capture.stopReason,'cancelled');
+});

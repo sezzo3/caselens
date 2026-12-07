@@ -31,56 +31,86 @@ function resolveStructuredRoots(document, root, paths) {
   });
 }
 
+// A detached clone has no live computed styles. Remove hidden branches while
+// there is still a direct pairing to their originals, before any parser runs.
+function cloneVisibleDocument(document, styleOf, rectOf) {
+  const clone = document.cloneNode(true);
+  const originals = new WeakMap();
+  if (document.body && clone.body) {
+    const stack = [[document.body, clone.body]];
+    while (stack.length) {
+      const [original, copy] = stack.pop();
+      originals.set(copy, original);
+      let style;
+      try { style = styleOf?.(original); }
+      catch { /* use explicit markup when computed styles are unavailable */ }
+      if (original.hasAttribute('hidden') || original.getAttribute('aria-hidden') === 'true'
+        || /(?:display\s*:\s*none|visibility\s*:\s*hidden)/i.test(original.getAttribute('style') || '')
+        || style?.display === 'none' || style?.visibility === 'hidden' || style?.contentVisibility === 'hidden') {
+        if (copy === clone.body) copy.replaceChildren();
+        else copy.remove();
+        continue;
+      }
+      const children = Array.from(copy.children);
+      Array.from(original.children).forEach((child, index) => stack.push([child, children[index]]));
+    }
+  }
+  return {clone,
+    styleOf: node => { const original = originals.get(node); return original && styleOf?.(original); },
+    rectOf: node => { const original = originals.get(node); return original && rectOf?.(original); },
+  };
+}
+
 /** Complete, no-network page extraction with one shared serialization budget. */
 export function extractPage(document, options = {}) {
   const url = options.url || document.location?.href || 'https://example.invalid/';
-  const metadata = extractMetadata(document, { ...options, url });
+  const styleOf = options.styleOf || document.defaultView?.getComputedStyle?.bind(document.defaultView);
+  const metadataWarnings=[];
+  const metadata = extractMetadata(document, { ...options, styleOf, url, onWarning:warning=>metadataWarnings.push(warning) });
   // Clean parser input too: parser normalization can otherwise erase the very
   // class/ARIA markers that identify a paywall or consent overlay.
-  const prepared = document.cloneNode(true);
+  const preparedContext = cloneVisibleDocument(document, styleOf, options.rectOf || (element => element.getBoundingClientRect?.()));
+  const prepared = preparedContext.clone;
   const preparedRoot = prepared.querySelector('main, article, [role="main"]') || prepared.body || prepared.documentElement;
   stripBoilerplate(preparedRoot, {
-    document: prepared, originalDocument: document,
-    styleOf: options.styleOf, rectOf: options.rectOf, sourceType: metadata.sourceType,
+    document: prepared, styleOf: preparedContext.styleOf, rectOf: preparedContext.rectOf, sourceType: metadata.sourceType,
   });
-  let selected = extractMainContent(prepared, options);
+  let selected = extractMainContent(prepared, { ...options, styleOf: preparedContext.styleOf, rectOf: preparedContext.rectOf });
   if (!selected) {
-    const clone = document.cloneNode(true);
-    selected = { root: clone.body || clone.documentElement, strategy: 'density', confidence: 'low', warnings: ['empty-main-content-fallback'] };
+    const clone = prepared;
+    selected = { root: clone.body || clone.documentElement, strategy: 'density', confidence: 'low', warnings: ['empty-main-content-fallback'], qualityOptions: preparedContext };
   }
   const selectedRoot = selected.root.getRootNode?.();
   const selectedDocument = selectedRoot?.nodeType === 9 ? selectedRoot : selected.root.ownerDocument;
   const cleaned = stripBoilerplate(selected.root, {
     document: selectedDocument,
-    originalDocument: prepared,
-    styleOf: options.styleOf,
-    rectOf: options.rectOf,
+    ...selected.qualityOptions,
     sourceType: metadata.sourceType,
   });
   const root = cleaned.root;
   const cleanRoot = root.getRootNode?.();
   const cleanDocument = cleanRoot?.nodeType === 9 ? cleanRoot : root.ownerDocument;
-  const tableResult = extractTables(cleanDocument, { root, styleOf: options.styleOf, textBudget: EXTRACTION_LIMITS.maxTextChars });
-  const recordResult = detectRecords(cleanDocument, { root, styleOf: options.styleOf, rectOf: options.rectOf, url });
+  const tableResult = extractTables(cleanDocument, { root, fallback:false, styleOf: selected.qualityOptions.styleOf, textBudget: EXTRACTION_LIMITS.maxTextChars });
+  const recordResult = detectRecords(cleanDocument, { root, ...selected.qualityOptions, url });
   const structuredRoots = resolveStructuredRoots(cleanDocument, root, [
     ...tableResult.tables.map((table) => table.path),
-    ...recordResult.recordSets.map((set) => set.path),
-  ]);
-  const blocks = extractBlocks(root, { url, styleOf: options.styleOf, exclude: structuredRoots });
+  ]).concat(recordResult.itemRoots);
+  const blocks = extractBlocks(root, { url, styleOf: selected.qualityOptions.styleOf, exclude: structuredRoots });
   const serialized = serializeExtraction({ blocks, tables: tableResult.tables, recordSets: recordResult.recordSets }, { maxChars: EXTRACTION_LIMITS.maxTextChars });
   const warnings = Array.from(new Set([
-    ...(selected.warnings || []), ...tableResult.warnings, ...recordResult.warnings,
+    ...(selected.warnings || []), ...metadataWarnings, ...tableResult.warnings, ...recordResult.warnings,
     ...(serialized.truncated ? ['text-budget-reached'] : []),
+    ...(serialized.omittedRows || tableResult.omittedRows ? [`structured-rows-omitted:${serialized.omittedRows + tableResult.omittedRows}`] : []),
   ]));
   return {
     schemaVersion: 1,
     kind: 'html',
     ...metadata,
-    blocks,
+    blocks: serialized.blocks,
     tables: serialized.tables,
     recordSets: serialized.recordSets,
     text: serialized.text,
-    truncated: serialized.truncated,
+    truncated: serialized.truncated || tableResult.truncated || warnings.some(w=>/row-limit|column-limit|table-limit|structured-value-limit|structured-metadata-limit/.test(w)),
     omittedBlocks: serialized.omittedBlocks,
     extraction: { strategy: selected.strategy, confidence: selected.confidence, warnings },
   };

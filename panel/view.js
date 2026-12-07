@@ -3,10 +3,10 @@ import { render as renderGraph } from './charts/graph.js';
 import { render as renderTimeline } from './charts/timeline.js';
 import { render as renderMatrix } from './charts/matrix.js';
 import { render as renderHeatmap } from './charts/heatmap.js';
+import { createCaseHtml } from './case-html.js';
 import { textElement } from './charts/shared.js';
 import {
-  EXPORT_WARNING, sanitizeCaseName, serializeCase, serializeSvg,
-  serializeMatrixHtml, serializeHeatmapHtml, demoFixtureUrls,
+  EXPORT_WARNING, sanitizeCaseName, serializeCase, formatPublicJson, demoFixtureUrls,
 } from './export.js';
 
 /** A local inert confirmation card. Deny never dispatches an action. */
@@ -42,7 +42,6 @@ const TABS = [
 export function createChartView(container, options = {}) {
   const document = container.ownerDocument;
   const window = document.defaultView || globalThis;
-  const XMLSerializer = options.XMLSerializer || window.XMLSerializer || globalThis.XMLSerializer;
   container.replaceChildren();
   const provenance = textElement(document, 'p', 'data-provenance', 'No live analysis. Loading clearly labelled demo data…');
   provenance.setAttribute('role', 'status');
@@ -52,6 +51,9 @@ export function createChartView(container, options = {}) {
   const chartHost = textElement(document, 'section', 'chart-host', '');
   const exportButton = textElement(document, 'button', 'export-case', 'Export case');
   exportButton.type = 'button';
+  const rawButton = textElement(document, 'button', 'export-raw', 'Download JSON');
+  rawButton.type = 'button';
+  rawButton.hidden = true;
   const exportWarning = textElement(document, 'p', 'export-warning', EXPORT_WARNING);
   const exportStatus = textElement(document, 'p', 'export-status', '');
   exportStatus.setAttribute('role', 'status');
@@ -62,11 +64,14 @@ export function createChartView(container, options = {}) {
   let cleanup = () => {};
   let revision = 0;
   let resizeFrame = null;
+  let renderedWidth = null;
+  const chartWidth = () => Math.max(280, Math.round(chartHost.clientWidth || container.clientWidth || 400));
   let exporting = false;
 
   function selectTab(id) {
     if (!TABS.some(([tab]) => tab === id)) throw new Error('Unknown chart tab');
     active = id;
+    rawButton.hidden = active !== 'raw';
     for (const button of tabs.querySelectorAll('button')) {
       const selected = button.dataset.tab === id;
       button.setAttribute('aria-selected', String(selected));
@@ -87,6 +92,7 @@ export function createChartView(container, options = {}) {
   }
 
   function renderActive() {
+    renderedWidth = chartWidth();
     cleanup();
     cleanup = () => {};
     chartHost.replaceChildren();
@@ -94,17 +100,18 @@ export function createChartView(container, options = {}) {
       chartHost.append(textElement(document, 'p', 'empty-state', 'No analysis available.'));
       return;
     }
-    if (active !== 'raw' && analysis.entities.length < 2) {
+    if ((active === 'entities' || active === 'correlations') && !analysis.entities.length) {
       chartHost.append(textElement(document, 'p', 'empty-state', 'Not enough structured data on this page to chart.'));
       return;
     }
-    const width = Math.max(280, chartHost.clientWidth || container.clientWidth || 400);
+    const width = renderedWidth;
+    const sources = new Map((Array.isArray(extraction) ? extraction : extraction?.blocks || []).map(block => [block.id, block]));
     if (active === 'entities') cleanup = renderGraph(chartHost, toEntityGraph(analysis), { width });
-    if (active === 'timeline') cleanup = renderTimeline(chartHost, toTimeline(analysis), { width });
-    if (active === 'claims') cleanup = renderMatrix(chartHost, toClaimMatrix(analysis), { width });
+    if (active === 'timeline') cleanup = renderTimeline(chartHost, toTimeline(analysis), { width, sources });
+    if (active === 'claims') cleanup = renderMatrix(chartHost, toClaimMatrix(analysis), { width, sources });
     if (active === 'correlations') cleanup = renderHeatmap(chartHost, toCoMentions(analysis, extraction), { width });
     if (active === 'raw') {
-      const raw = textElement(document, 'pre', 'raw-json', JSON.stringify(analysis, null, 2));
+      const raw = textElement(document, 'pre', 'raw-json', formatPublicJson(analysis));
       raw.setAttribute('role', 'region');
       raw.setAttribute('aria-label', 'Validated analysis raw JSON');
       chartHost.append(raw);
@@ -146,12 +153,13 @@ export function createChartView(container, options = {}) {
     }
   }
 
-  async function downloadText(filename, text, type) {
+  async function downloadFile(filename, contents, type) {
     const downloads = options.chrome?.downloads || globalThis.chrome?.downloads;
     if (!downloads) throw new Error('chrome.downloads is unavailable');
     const BlobConstructor = options.Blob || globalThis.Blob || window.Blob;
     const urlApi = options.URL || (window.URL?.createObjectURL ? window.URL : globalThis.URL);
-    const url = urlApi.createObjectURL(new BlobConstructor([text], { type }));
+    const blob = typeof contents === 'string' ? new BlobConstructor([contents], { type }) : contents;
+    const url = urlApi.createObjectURL(blob);
     try {
       await downloads.download({ url, filename });
     } finally {
@@ -159,59 +167,51 @@ export function createChartView(container, options = {}) {
     }
   }
 
-  async function exportCase() {
+  async function exportFile(raw) {
     if (exporting) return;
     exporting = true;
-    exportButton.disabled = true;
-    exportStatus.textContent = 'Preparing export…';
+    exportButton.disabled = rawButton.disabled = true;
+    exportStatus.textContent = raw ? 'Preparing JSON…' : 'Preparing case report…';
     try {
       if (!caseSnapshot) throw new Error('Select a real case before exporting; demo data is separate.');
       const caseRecord = caseSnapshot;
-      const exportedAnalysis = analysis;
-      const exportedExtraction = extraction;
-      const exportedTab = active;
-      const svg = chartHost.querySelector('svg');
-      const svgText = svg ? serializeSvg(svg, { XMLSerializer }) : null;
-      const date = (options.now ? options.now() : new Date()).toISOString().slice(0, 10);
-      const basename = `case-${sanitizeCaseName(caseRecord.name)}-${date}`;
-      await downloadText(`${basename}.json`, serializeCase(caseRecord), 'application/json');
-      if ((exportedTab === 'entities' || exportedTab === 'timeline') && svgText) {
-        await downloadText(`${basename}-${exportedTab}.svg`, svgText, 'image/svg+xml');
+      const sourceSnapshot = extraction;
+      const date = options.now ? options.now() : new Date();
+      const basename = `case-${sanitizeCaseName(caseRecord.name)}-${date.toISOString().slice(0, 10)}`;
+      if (raw) await downloadFile(`${basename}.json`,serializeCase(caseRecord),'application/json');
+      else {
+        await downloadFile(`${basename}.html`,createCaseHtml(caseRecord,sourceSnapshot,{date}),'text/html');
       }
-      if (exportedTab === 'claims') {
-        await downloadText(`${basename}-claims.html`, serializeMatrixHtml(exportedAnalysis, {
-          document, XMLSerializer,
-        }), 'text/html');
-      }
-      if (exportedTab === 'correlations') {
-        await downloadText(`${basename}-correlations.html`, serializeHeatmapHtml(exportedAnalysis, exportedExtraction, {
-          document, XMLSerializer,
-        }), 'text/html');
-      }
-      exportStatus.textContent = `Export downloaded. ${EXPORT_WARNING}`;
+      exportStatus.textContent = `${raw ? 'JSON' : 'Case report'} downloaded. ${EXPORT_WARNING}`;
     } catch (error) {
       exportStatus.textContent = `Export failed: ${error.message}`;
     } finally {
       exporting = false;
-      exportButton.disabled = false;
+      exportButton.disabled = rawButton.disabled = false;
     }
   }
 
+  const exportCase = () => exportFile(false);
+  const exportRawCase = () => exportFile(true);
   exportButton.addEventListener('click', exportCase);
+  rawButton.addEventListener('click', exportRawCase);
 
   const resize = () => {
-    if (resizeFrame !== null) return;
+    if (resizeFrame !== null || !analysis || active === 'raw' || chartWidth() === renderedWidth) return;
     const schedule = window.requestAnimationFrame || ((callback) => setTimeout(callback, 0));
-    resizeFrame = schedule(() => { resizeFrame = null; renderActive(); });
+    resizeFrame = schedule(() => {
+      resizeFrame = null;
+      if (analysis && active !== 'raw' && chartWidth() !== renderedWidth) renderActive();
+    });
   };
   window.addEventListener?.('resize', resize);
-  const Observer = window.ResizeObserver || globalThis.ResizeObserver;
+  const Observer = options.ResizeObserver || window.ResizeObserver || globalThis.ResizeObserver;
   const observer = Observer ? new Observer(resize) : null;
+  container.append(provenance, tabs, chartHost, exportButton, rawButton, exportWarning, exportStatus);
   observer?.observe(container);
-  container.append(provenance, tabs, exportButton, exportWarning, exportStatus, chartHost);
   renderActive();
   return {
-    setAnalysis, setCase, showDemo, selectTab, exportCase,
+    setAnalysis, setCase, showDemo, selectTab, exportCase, exportRawCase,
     destroy() {
       cleanup();
       observer?.disconnect();
@@ -233,7 +233,17 @@ export function renderFailure(host, failure, openOptions) {
   for (const [label, value] of [['Raw model output (untrusted)', failure.rawOutput], ['Scraped text', failure.extraction?.text]]) {
     if (value === undefined) continue;
     const details = doc.createElement('details');
-    details.append(textElement(doc, 'summary', '', label), textElement(doc, 'pre', '', value)); host.append(details);
+    let preview;
+    if (label === 'Scraped text') {
+      preview = String(value).replace(/^\[(?:b\d+)(?:\|[^\]\r\n]*)?\]\s*/gm, '');
+    } else {
+      try {
+        preview = formatPublicJson(JSON.parse(String(value).trim().replace(/^```(?:json)?\s*|\s*```$/gi, '')));
+      } catch {
+        preview = 'The model did not return readable JSON.';
+      }
+    }
+    details.append(textElement(doc, 'summary', '', label), textElement(doc, 'pre', '', preview)); host.append(details);
   }
 }
 

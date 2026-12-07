@@ -1,4 +1,4 @@
-# CaseLens v0.1.0 manual Chrome dogfood
+# CaseLens v0.1.2 manual Chrome dogfood
 
 **Owner: project maintainer. Status: NOT RUN.** Atlas prepared these instructions only; no browser session or tag is authorized by this document. Use public, non-sensitive pages. Do not put keys/tokens in screenshots or bug logs. A failed step is a finding, not permission to change source code during this docs task.
 
@@ -57,7 +57,7 @@
 **Known source-level gap:** the panel has no create-case control and does not call the store to save successful analyses. The selector lists existing stored cases only and does not load their charts. A clean profile may therefore block this section. Record BLOCKED and send it to Atlas as a release-blocker candidate; do not seed storage to disguise the missing workflow.
 
 - [ ] After a successful live analysis, inspect the case selector. Can you create/select its persisted case using the UI, reopen the panel and recover it? Record the actual behavior. A live chart alone is not proof of storage.
-- [ ] If a stored case exists, select it, verify its identity matches displayed charts, then Export case. Expect JSON and an active-view SVG (Entities/Timeline) or HTML table (Claims/Correlations); Raw JSON exports JSON only. Inspect downloaded files without publishing sensitive evidence. If no case exists, expect “Select a case before exporting” and mark meaningful export BLOCKED.
+- [ ] If a stored case exists, select it, verify its identity matches displayed charts, then Export case. Expect one HTML report containing all four chart sections regardless of the selected tab. Raw JSON has a separate Download JSON button. Inspect downloaded files without publishing sensitive evidence. If no case exists, expect “Select a case before exporting” and mark meaningful export BLOCKED.
 - [ ] For a selected stored case, record its ID, then click **Clear case**. Expect previews/charts/context cleared and the selected case removed. Reopen the panel: that case must not reappear. Provider settings and other cases should remain; downloads intentionally remain.
 - [ ] To verify actual deletion, open the extension service worker's **Inspect** link on `chrome://extensions` and use the console to inspect only case/capture storage: `chrome.storage.local.get(['caselens.cases', 'caselensCapture']).then(console.log)`. Verify the recorded ID is absent and capture is null. Do not dump all storage (it contains secrets). This is Sezgin's manual check, not an agent browser action.
 - [ ] If the selector was empty, Clear case can only demonstrate transient/capture cleanup; mark selected-case storage deletion BLOCKED, not PASS. Check Clear during an in-progress analysis also suppresses late panel results; already-sent provider requests cannot be recalled.
@@ -74,4 +74,9 @@ Run log: date/time ___; Chrome/OS ___; commit ___; extension ID ___; provider/mo
 
 - [ ] Send findings to Atlas, resolve all confirmed P1s and repeat affected checks.
 - [ ] Confirm automated suites still pass and the standing pre-tag full-diff audit requirement (Claude deep + a second coding agent, merged findings/fixes/counts) is satisfied or explicitly escalated.
-- [ ] Only after Sezgin's dogfood sign-off with no outstanding P1s may a separate authorized step create `v0.1.0`. **Do not tag as part of this documentation task.**
+- [ ] Only after Sezgin's dogfood sign-off with no outstanding P1s may a separate authorized step create `v0.1.2`. **Do not tag as part of this documentation task.**
+
+
+## Isolated native Chrome smoke test
+
+Run `npm run build` then `node scripts/chrome-smoke.mjs` on macOS with current Chrome (or set `CHROME_BINARY`). The script installs the runtime in a fresh temporary test profile using DevTools' extension testing API. It runs a synthetic loopback page and mock local model, then checks the toolbar, side panel and approval card, evidence saving, HTML download, two-page capture progress, and clearing the test case. It does not use your regular Chrome profile or contact an AI model service. Test files and the synthetic HTML report can be inspected in the temporary directory printed by the script. This is not provider acceptance testing or Chrome Web Store approval.

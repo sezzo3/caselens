@@ -1,0 +1,157 @@
+import {spawn} from 'node:child_process';
+import {createServer} from 'node:http';
+import assert from 'node:assert/strict';
+import {readdir,readFile,mkdtemp,mkdir,cp} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const root=await mkdtemp(join(tmpdir(),'caselens-chrome-'));
+const repo=fileURLToPath(new URL('../',import.meta.url));
+await mkdir(join(root,'extension'));await mkdir(join(root,'downloads'));
+for(const name of ['manifest.json','assets','src','panel','vendor']){
+ await cp(join(repo,name),join(root,'extension',name),{recursive:true});
+}
+console.log('Synthetic Chrome test files: '+root);
+const data=[];
+const catalogs=[];
+const html='<html><body><main><h1>Case chronology</h1>'+Array.from({length:5},(_,i)=>'<div><p>Alice <strong>met Bob '+i+'</strong> in April. The hearing notes were available to the committee.</p></div>').join('')+'<table><tr><th>Date</th><th>Action</th></tr><tr><td>30 January 2026</td><td>Records released</td></tr></table></main></body></html>';
+const server=createServer((req,res)=>{
+ if(req.url==='/v1/models'){
+  catalogs.push({method:req.method,authorization:req.headers.authorization});
+  res.setHeader('content-type','application/json');
+  res.end(JSON.stringify({data:[{id:'synthetic-check'},{id:'synthetic-alternate'}]}));return;
+ }
+ if(req.url==='/v1/chat/completions'){
+  let body='';req.on('data',c=>body+=c);
+  req.on('end',()=>{data.push(JSON.parse(body));res.setHeader('content-type','application/json');
+   const passages=JSON.parse(data.at(-1).messages[1].content.split('\n').find(line=>line.startsWith('[{"ref"')));
+   const ref=passages.find(x=>x.text.includes('Alice met Bob 0')).ref;
+   const entity={id:'e1',name:'Alice',type:'person',aliases:[],confidence:0.9,mentions:1,evidence_spans:[{ref}]};
+   const events=Array.from({length:3},(_,i)=>({id:'v'+i,date:`2026-01-${20+i}`,date_precision:'day',confidence:0.9,entities:['e1'],
+    description:`The committee released a detailed set of documents for the public review. The summary includes the full sequence of events, supporting context and a complete description that must not be shortened or hidden behind a tooltip. Entry ${i+1}.`,evidence:[{ref}]}));
+   res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({entities:[entity],claims:[],relations:[],events})}}]}));
+  });return;
+ }
+ res.setHeader('content-type','text/html');res.end(req.url==='/next'?'<html><body><main><h1>Follow-up chronology</h1><p>The official records were issued separately. This is the second synthetic page.</p></main></body></html>':html.replace('</main>','<a rel="next" href="/next">Next page</a></main>'));
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const url='http://127.0.0.1:'+server.address().port+'/fixture';
+const chrome=spawn(process.env.CHROME_BINARY || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+ ['--headless','--no-first-run','--disable-gpu','--disable-background-networking','--enable-unsafe-extension-debugging','--remote-debugging-pipe','--user-data-dir='+root+'/profile','about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe']});
+let sequence=0,buffer='';const active=new Map();
+function call(method,params={},sessionId){return new Promise((resolve,reject)=>{
+ const id=++sequence;const timer=setTimeout(()=>{active.delete(id);reject(Error(method+' timed out'));},5000);
+ active.set(id,{resolve,reject,timer,method});chrome.stdio[3].write(JSON.stringify({id,method,params,...(sessionId?{sessionId}:{})})+'\0');
+});}
+chrome.stdio[4].on('data',piece=>{buffer+=piece.toString();
+ while(buffer.includes('\0')){const split=buffer.indexOf('\0');const reply=JSON.parse(buffer.slice(0,split));buffer=buffer.slice(split+1);
+ const match=active.get(reply.id);if(!match)continue;
+ active.delete(reply.id);clearTimeout(match.timer);
+ if(reply.error)match.reject(Error(match.method+': '+reply.error.message));else match.resolve(reply.result);
+ }
+});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+try{
+ const version=await call('Browser.getVersion');console.log(version.product);
+ const loaded=await call('Extensions.loadUnpacked',{path:root+'/extension'}); const id=loaded.id; assert.ok(id);
+ console.log('Fresh Chrome profile accepted the exact unpacked runtime');
+ const target=await call('Target.createTarget',{url,forTab:true});
+ await wait(350);
+ const pageTarget=(await call('Target.getTargets')).targetInfos.find(t=>t.type==='page' && t.url===url);
+ assert.ok(pageTarget,'synthetic page target');
+ const page=await call('Target.attachToTarget',{targetId:pageTarget.targetId,flatten:true});
+ await wait(250);
+ const proto=await call('Runtime.evaluate',{expression:'document.querySelector("h1").textContent',returnByValue:true},page.sessionId);
+ assert.equal(proto.result.value,'Case chronology');
+ const worker=(await call('Target.getTargets')).targetInfos.find(t=>t.type==='service_worker'&&t.url.includes(id));
+ assert.ok(worker,'CaseLens service worker started');
+ const sw=await call('Target.attachToTarget',{targetId:worker.targetId,flatten:true});
+ await call('Runtime.evaluate',{expression:`chrome.storage.local.set({provider:"local",baseUrl:${JSON.stringify(url.replace('/fixture','/v1'))},model:"synthetic-check"})`,awaitPromise:true},sw.sessionId);
+ const optionsTarget=await call('Target.createTarget',{url:`chrome-extension://${id}/src/options.html`});
+ const os=(await call('Target.attachToTarget',{targetId:optionsTarget.targetId,flatten:true})).sessionId;
+ const opt=async expression=>(await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},os)).result.value;
+ for(let i=0;i<40 && (await opt('document.querySelector("#options-form")?.hidden'))!==false;i++) await wait(100);
+ assert.equal(await opt('document.querySelector("#model").tagName'),'SELECT');
+ assert.equal(await opt('document.querySelector("#model").disabled'),true);
+ await opt('document.querySelector("#test-connection").click()');
+ for(let i=0;i<50 && (await opt('document.querySelector("#model")?.disabled'))!==false;i++) await wait(100);
+ assert.deepEqual(await opt('Array.from(document.querySelector("#model").options,o=>o.value)'),['','synthetic-alternate','synthetic-check']);
+ assert.deepEqual(catalogs,[{method:'GET',authorization:undefined}]);
+ assert.equal(data.length,0,'model discovery never requested inference');
+ await opt('document.querySelector("#model").value="synthetic-alternate"; document.querySelector("#options-form").requestSubmit()');
+ for(let i=0;i<40 && (await opt('document.querySelector("#options-status").textContent'))!=='Settings saved locally.';i++) await wait(50);
+ const savedModel=await call('Runtime.evaluate',{expression:'chrome.storage.local.get("model").then(v=>v.model)',returnByValue:true,awaitPromise:true},sw.sessionId);
+ assert.equal(savedModel.result.value,'synthetic-alternate');
+ await call('Target.closeTarget',{targetId:optionsTarget.targetId});
+ await call('Target.activateTarget',{targetId:pageTarget.targetId});
+ console.log('Options discovered and saved a selected model without sending an analysis prompt');
+ try{await call('Extensions.triggerAction',{id,targetId:target.targetId});}catch(e){console.log('Native toolbar trigger:',e.message);}
+ await wait(400);
+ const targets=(await call('Target.getTargets')).targetInfos;
+ const panel=targets.find(t=>t.url===`chrome-extension://${id}/panel/index.html`);
+ assert.ok(panel,'Native side panel target was not exposed');
+ const world=await call('Page.createIsolatedWorld',{frameId:(await call('Page.getFrameTree',{},page.sessionId)).frameTree.frame.id,worldName:'synthetic-extractor-test'},page.sessionId);
+ const {readFile}=await import('node:fs/promises');
+ const bundle=await readFile(root+'/extension/src/extract.iife.js','utf8');
+ const extracted=await call('Runtime.evaluate',{expression:bundle,contextId:world.executionContextId,awaitPromise:true,returnByValue:true},page.sessionId);
+ const x=extracted.result.value;assert.ok(x,'packaged extractor returned a result');
+ assert.ok(x.blocks.some(b=>b.text.includes('Alice met Bob 0 in April')));
+ assert.equal(x.tables[0].rows[0].Action,'Records released');
+ console.log('Packaged Chrome extractor retained heading, complete paragraphs, and structured dates');
+ if(panel){
+  const session=(await call('Target.attachToTarget',{targetId:panel.targetId,flatten:true})).sessionId;
+  const evaluate=async expression=>(await call('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true},session)).result.value;
+  await evaluate('document.querySelector("#analyse-button").click()');
+  for(let i=0;i<40;i++){
+   if(await evaluate('Boolean(document.querySelector("[data-action=allow]"))')){await evaluate('document.querySelector("[data-action=allow]").click()');break;}
+   await wait(100);
+  }
+  let saved=false;
+  for(let i=0;i<40;i++){
+   const status=await evaluate('document.querySelector("#status").textContent');
+   if(status?.startsWith('Analysis complete')){assert.equal(data.length,1);assert.equal(data[0].model,'synthetic-alternate');saved=true;break;}
+   await wait(100);
+  }
+  assert.ok(saved,await evaluate('document.querySelector("#status").textContent'));
+  console.log('Native panel saved a one-request analysis with the loopback provider');
+  await call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:root+'/downloads'});
+  await evaluate('document.querySelector(".export-case").click()');
+  let files=[];
+  for(let i=0;i<60;i++){
+   files=(await readdir(root+'/downloads')).filter(f=>f.endsWith('.html'));
+   if(files.length)break;
+   await wait(100);
+  }
+  assert.equal(files.length,1);const report=await readFile(root+'/downloads/'+files[0],'utf8');
+  assert.match(report,/^<!doctype html>/i);
+  assert.match(report,/complete description that must not be shortened or hidden behind a tooltip/);
+  const reportTarget=await call('Target.createTarget',{url:'file://'+root+'/downloads/'+files[0]});
+  const reportSession=(await call('Target.attachToTarget',{targetId:reportTarget.targetId,flatten:true})).sessionId;
+  await wait(200);
+  const reportCheck=await call('Runtime.evaluate',{expression:`(()=>{document.querySelector('.graph a[href^="#entity-"]').dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return {full:document.querySelector('#timeline').textContent.includes('Entry 3.'),url:document.querySelector('#timeline a[target="_blank"]').href,targets:[...document.querySelectorAll('a[href^="#"]')].every(a=>document.getElementById(a.getAttribute('href').slice(1)))};})()`,returnByValue:true},reportSession);
+  assert.equal(reportCheck.result.value.full,true);
+  assert.equal(reportCheck.result.value.targets,true);
+  assert.equal(reportCheck.result.value.url,url);
+  await call('Target.closeTarget',{targetId:reportTarget.targetId});
+  console.log('Native Export case downloaded exactly one offline HTML report with working evidence targets');
+  await evaluate(`(() => { const p=document.querySelector('#capture-progress'); window.captureMeter=[]; new MutationObserver(()=>captureMeter.push([p.max,p.value])).observe(p,{attributes:true}); document.querySelector('#start-capture').click(); })()`);
+  let completed;
+  for(let i=0;i<60;i++){
+   const status=await evaluate('document.querySelector("#status").textContent');
+   if(status?.includes('stop=')){completed=status;break;}
+   await wait(100);
+  }
+  assert.match(completed||await evaluate('document.querySelector("#status").textContent'),/stop=missing-next/);
+  assert.ok(await evaluate('captureMeter.some(([max,value])=>max===5 && value>0)'));
+  console.log('Native capture progress advanced and same-site pagination ended at the second page');
+  await evaluate('document.querySelector("#clear-case").click()');
+  for(let i=0;i<40;i++){
+   if(await evaluate('document.querySelector("#status").textContent.startsWith("Case cleared")'))break;
+   await wait(50);
+  }
+  assert.equal(await evaluate('document.querySelector("#extraction-preview").hidden'),true);
+  assert.match(await evaluate('document.querySelector(".data-provenance").textContent'),/0 saved analyses/);
+  console.log('Clearing the synthetic case removed the saved analysis and capture preview');
+
+ }
+}finally{chrome.kill();server.close();}

@@ -1,5 +1,39 @@
 export const MAX_CASE_ENTITIES = 500;
 const STORAGE_KEY = 'caselens.cases';
+const MAX_CASES = 100;
+const MAX_ANALYSES = 250;
+const MAX_FINDINGS = 2000;
+const MAX_CASE_BYTES = 7 * 1024 * 1024;
+const MAX_PROFILE_BYTES = 9 * 1024 * 1024;
+const ANALYSIS_HEADROOM = 1280 * 1024;
+
+function storageLimit() {
+  return new Error('CaseLens storage limit reached. Export and remove an old case before adding more evidence. Existing cases were not changed.');
+}
+
+export async function ensureStorageRoom(storage) {
+  if (typeof storage.getBytesInUse === 'function') {
+    const [profile,cases]=await Promise.all([storage.getBytesInUse(null),storage.getBytesInUse(STORAGE_KEY)]);
+    if(profile+ANALYSIS_HEADROOM>MAX_PROFILE_BYTES || cases+ANALYSIS_HEADROOM>MAX_CASE_BYTES)throw storageLimit();
+  }
+  const current=(await storage.get('caselens.activeCaseId'))['caselens.activeCaseId'];
+  if(typeof current==='string'){
+    const record=(await readCases(storage))[current];
+    if(record?.analyses?.length>=MAX_ANALYSES || ['claims','events','relations'].some(key=>record?.[key]?.length>=MAX_FINDINGS))throw storageLimit();
+  }
+}
+
+// Evidence updates are read/modify/write operations against one storage key.
+// Serialize across extension panels, not only within one tab.
+const queues = new WeakMap();
+function updateCases(storage, job) {
+  if (storage === globalThis.chrome?.storage?.local && globalThis.navigator?.locks) {
+    return globalThis.navigator.locks.request(STORAGE_KEY, job);
+  }
+  const next = (queues.get(storage) || Promise.resolve()).then(job, job);
+  queues.set(storage, next);
+  return next.finally(() => { if (queues.get(storage) === next) queues.delete(storage); });
+}
 
 function defaultStorage() {
   const storage = globalThis.chrome?.storage?.local;
@@ -9,13 +43,27 @@ function defaultStorage() {
 
 async function readCases(storage) {
   const result = await storage.get(STORAGE_KEY);
-  return result[STORAGE_KEY] || {};
+  const stored=result[STORAGE_KEY];
+  if(stored===undefined || stored===null)return Object.create(null);
+  if(typeof stored!=='object' || Array.isArray(stored))throw new Error('The saved cases could not be read. Existing data was not changed.');
+  return Object.assign(Object.create(null),stored);
 }
 
 async function writeCase(storage, value) {
   const cases = await readCases(storage);
+  if (!Object.hasOwn(cases,value.id) && Object.keys(cases).length >= MAX_CASES) throw storageLimit();
   cases[value.id] = value;
-  await storage.set({ [STORAGE_KEY]: cases });
+  const bytes = new TextEncoder().encode(JSON.stringify(cases)).byteLength;
+  if (bytes > MAX_CASE_BYTES) throw storageLimit();
+  if(typeof storage.getBytesInUse==='function'){
+    const [profile,oldCases]=await Promise.all([storage.getBytesInUse(null),storage.getBytesInUse(STORAGE_KEY)]);
+    if(profile-oldCases+bytes>MAX_PROFILE_BYTES)throw storageLimit();
+  }
+  try { await storage.set({ [STORAGE_KEY]: cases }); }
+  catch(error) {
+    if(/quota/i.test(error?.message || ''))throw storageLimit();
+    throw error;
+  }
   return value;
 }
 
@@ -26,18 +74,25 @@ export async function createCase(name, storage = defaultStorage()) {
     id: globalThis.crypto.randomUUID(), name: name.trim(), createdAt: now, updatedAt: now,
     entities: [], relations: [], events: [], claims: [], analyses: [], warnings: [],
   };
-  return writeCase(storage, value);
+  return updateCases(storage, () => writeCase(storage, value));
 }
 
 export async function getCase(caseId, storage = defaultStorage()) {
   const value = (await readCases(storage))[caseId];
-  if (!value) throw new Error('Unknown case');
-  return value;
+  if (!value || typeof value !== 'object') throw new Error('Unknown case');
+  if(Array.isArray(value) || value.id!==caseId)throw new Error('The selected case could not be read. Existing data was not changed.');
+  const normalized = {...value};
+  for(const key of ['entities','relations','events','claims','analyses','warnings']){
+    if(!Array.isArray(normalized[key]))normalized[key]=[];
+  }
+  normalized.name = typeof normalized.name === 'string' ? normalized.name : 'Untitled case';
+  return normalized;
 }
 
 export async function listCases(storage = defaultStorage()) {
   return Object.values(await readCases(storage))
-    .map(({ id, name, createdAt, updatedAt }) => ({ id, name, createdAt, updatedAt }))
+    .filter(value=>value && typeof value.id==='string')
+    .map(({ id, name, createdAt, updatedAt }) => ({ id, name:typeof name==='string'?name:'Untitled case', createdAt, updatedAt }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -46,7 +101,8 @@ const identityNames = (entity) => new Set([entity.name, ...(entity.aliases || []
 
 function matchingEntity(entities, incoming) {
   const names = identityNames(incoming);
-  return entities.find((existing) => [...identityNames(existing)].some((name) => names.has(name)));
+  return entities.find((existing) => existing.type === incoming.type
+    && [...identityNames(existing)].some((name) => names.has(name)));
 }
 
 function mergeUnique(left, right) {
@@ -89,7 +145,23 @@ export function descriptionSimilarity(left, right) {
 }
 
 export async function addAnalysis(caseId, analysis, pageProvenance = {}, storage = defaultStorage()) {
+  return updateCases(storage, () => appendAnalysis(caseId, analysis, pageProvenance, storage));
+}
+
+async function appendAnalysis(caseId, analysis, pageProvenance, storage) {
   const value = await getCase(caseId, storage);
+  if(value.analyses.length>=MAX_ANALYSES)throw storageLimit();
+  const analysesByProvenance = new Map(value.analyses.filter(entry=>entry?.pageProvenance)
+    .map(entry=>[JSON.stringify(entry.pageProvenance),entry]));
+  for(const claim of value.claims){
+    if(!claim?.pageProvenance)continue;
+    const matching=analysesByProvenance.get(JSON.stringify(claim.pageProvenance));
+    if(!matching)continue; // Preserve unmatched legacy provenance.
+    matching.id ||= globalThis.crypto.randomUUID();
+    claim.analysisId ||= matching.id;
+    delete claim.pageProvenance;
+  }
+  const analysisId=globalThis.crypto.randomUUID();
   const idMap = new Map();
   const entityIds = new Set(value.entities.map((entity) => entity.id));
   let truncated = 0;
@@ -124,6 +196,8 @@ export async function addAnalysis(caseId, analysis, pageProvenance = {}, storage
   for (const incoming of analysis.events) {
     const entities = [...new Set(incoming.entities.map((id) => idMap.get(id)).filter(Boolean))];
     const duplicate = value.events.find((event) => event.date === incoming.date
+      && event.date_precision === incoming.date_precision
+      && event.entities.length === entities.length && entities.every(id => event.entities.includes(id))
       && descriptionSimilarity(event.description, incoming.description) >= 0.8);
     if (duplicate) {
       duplicate.entities = [...new Set([...duplicate.entities, ...entities])];
@@ -137,27 +211,30 @@ export async function addAnalysis(caseId, analysis, pageProvenance = {}, storage
 
   const claimIds = new Set(value.claims.map((claim) => claim.id));
   for (const incoming of analysis.claims) {
-    const made_by = idMap.get(incoming.made_by);
-    const about = idMap.get(incoming.about);
-    if (!made_by || !about) continue;
+    const made_by = incoming.made_by === null ? null : idMap.get(incoming.made_by);
+    const about = incoming.about === null ? null : idMap.get(incoming.about);
+    if ((incoming.made_by !== null && !made_by) || (incoming.about !== null && !about)) continue;
     const id = uniqueId(incoming.id, claimIds, 'c');
     value.claims.push({
       ...structuredClone(incoming), id, made_by, about,
-      pageProvenance: structuredClone(pageProvenance),
+      analysisId,
     });
   }
 
   if (truncated) {
     value.warnings.push(`Case entity limit of ${MAX_CASE_ENTITIES} reached; truncated ${truncated} new entities.`);
   }
-  value.analyses.push({ addedAt: new Date().toISOString(), pageProvenance: structuredClone(pageProvenance) });
+  if (['relations','events','claims'].some(key=>value[key].length > MAX_FINDINGS)) throw storageLimit();
+  value.analyses.push({ id:analysisId, addedAt: new Date().toISOString(), pageProvenance: structuredClone(pageProvenance) });
   value.updatedAt = new Date().toISOString();
   return writeCase(storage, value);
 }
 
 export async function clearCase(caseId, storage = defaultStorage()) {
-  const cases = await readCases(storage); delete cases[caseId];
-  await storage.set({[STORAGE_KEY]:cases,caselensCapture:null});
+  return updateCases(storage, async () => {
+    const cases = await readCases(storage); delete cases[caseId];
+    await storage.set({[STORAGE_KEY]:cases,caselensCapture:null});
+  });
 }
 
 export function createEvidenceStore(storage = defaultStorage()) {

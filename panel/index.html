@@ -15,14 +15,16 @@
         <select id="case-selector" aria-label="Case"><option value="">Select a case</option></select>
         <button id="analyse-button" type="button">Analyse this page</button>
         <button id="clear-case" type="button">Clear case</button>
+        <button id="demo-button" type="button">Try demo</button>
         <button id="options-button" type="button">Provider options</button>
       </div>
+      <p class="export-warning">Analyse reads this tab and sends a bounded excerpt and relevant page details to the AI provider you select. Saved case findings and quotes stay in this Chrome profile. <a href="https://baktiaya.com/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
       <fieldset id="capture-controls">
         <legend>Optional capture</legend>
         <label>Mode <select id="capture-mode"><option value="pagination">Next pages (max 5)</option><option value="infinite-scroll">Infinite scroll (max 20)</option></select></label>
         <button id="start-capture" type="button">Start capture</button>
         <button id="stop-capture" type="button" disabled>Stop</button>
-        <small>Opt-in only. 60,000 shared characters; 500 rows. Scrolling can trigger page-initiated network activity.</small>
+        <small>Opt-in only. 60,000 shared characters; 500 rows. Pagination follows a same-site Next link. Scrolling can trigger the site to load more content.</small>
       </fieldset>
       <section id="bridge-view" aria-label="Local bridge"></section>
       <section id="analysis-confirmation" class="confirmation-card" hidden></section>

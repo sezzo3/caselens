@@ -20,15 +20,18 @@ test('case export names contain only lowercase ASCII letters digits underscores 
   assert.match(sanitizeCaseName('A'.repeat(100)), /^[a-z0-9-_]{1,80}$/);
 });
 
-test('case JSON serializer preserves the complete store without mutating it', () => {
+test('case JSON export hides block IDs without mutating stored evidence', () => {
   const record = {
     id: 'case-1', name: 'Example', entities: analysis.entities,
     relations: analysis.relations, events: analysis.events, claims: analysis.claims,
-    analyses: [{ pageProvenance: { url: 'https://example.test/' } }], warnings: [],
+    analyses: [{ pageProvenance: { url: 'https://example.test/', blocks: [{ id: 'private-block', text:'Source passage' }] } }], warnings: [],
   };
   const snapshot = structuredClone(record);
   const serialized = serializeCase(record);
-  assert.deepEqual(JSON.parse(serialized), record);
+  const exported = JSON.parse(serialized);
+  assert.equal(exported.entities[0].evidence_spans[0].quote, record.entities[0].evidence_spans[0].quote);
+  assert.deepEqual(exported.analyses[0].pageProvenance.blocks, [{ text:'Source passage' }]);
+  assert.doesNotMatch(serialized, /block_id|private-block/);
   assert.ok(serialized.endsWith('\n'));
   assert.deepEqual(record, snapshot);
 });

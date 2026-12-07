@@ -69,7 +69,9 @@ test('addAnalysis merges by case-insensitive name or alias and remaps all refere
   assert.equal(saved.events[0].evidence.length, 2);
   assert.equal(saved.claims.length, 2);
   assert.notEqual(saved.claims[1].id, saved.claims[0].id);
-  assert.deepEqual(saved.claims[1].pageProvenance, provenance);
+  assert.equal(saved.claims[1].analysisId,saved.analyses[1].id);
+  assert.deepEqual(saved.analyses[1].pageProvenance,provenance);
+  assert.ok(!Object.hasOwn(saved.claims[1],'pageProvenance'));
   assert.deepEqual([saved.claims[1].made_by, saved.claims[1].about], ['e1', 'e2']);
 });
 
@@ -98,4 +100,32 @@ test('case entity storage warns and truncates at 500 without dangling references
   assert.equal(saved.entities.length, 500);
   assert.equal(saved.relations.length, 0);
   assert.match(saved.warnings.at(-1), /500.*truncat/i);
+});
+
+test('concurrent case writes do not erase each other', async () => {
+  const storage = memoryStorage();
+  const [first, second] = await Promise.all([createCase('First',storage), createCase('Second',storage)]);
+  await Promise.all([addAnalysis(first.id,analysis(),{},storage), addAnalysis(second.id,analysis(),{},storage),
+    addAnalysis(first.id,analysis(),{},storage)]);
+  const store = createEvidenceStore(storage);
+  assert.equal((await store.getCase(first.id)).analyses.length,2);
+  assert.equal((await store.getCase(second.id)).analyses.length,1);
+});
+
+test('case merge keeps same-name entities of different types separate', async () => {
+  const store = createEvidenceStore(memoryStorage());
+  const {id} = await store.createCase('Springfield');
+  for (const type of ['place','org']) {
+    await store.addAnalysis(id,{entities:[entity('e1','Springfield',{type})],relations:[],events:[],claims:[]});
+  }
+  assert.deepEqual((await store.getCase(id)).entities.map(item=>item.type),['place','org']);
+});
+
+test('a quota rejection preserves the previously saved case',async()=>{
+  const storage=memoryStorage();
+  const {id}=await createCase('Keep this case',storage);
+  const original=structuredClone(storage.data);
+  storage.getBytesInUse=async key=>key ? 100 : 9*1024*1024;
+  await assert.rejects(addAnalysis(id,analysis(),{},storage),/Existing cases were not changed/);
+  assert.deepEqual(structuredClone(storage.data),original);
 });

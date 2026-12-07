@@ -29,8 +29,23 @@ export function sanitizeCaseName(value) {
     .slice(0, 80) || 'case';
 }
 
+// Keep reference IDs for internal validation and merging, not in user-visible output.
+export function formatPublicJson(value) {
+  return JSON.stringify(value, (key, item) => {
+    if (/^(?:block_ids?|blockIds?)$/.test(key)) return undefined;
+    if (key === 'blocks' && Array.isArray(item)) {
+      return item.map(block => {
+        if (!block || typeof block !== 'object' || Array.isArray(block)) return block;
+        const { id: _internalId, ...passage } = block;
+        return passage;
+      });
+    }
+    return item;
+  }, 2);
+}
+
 export function serializeCase(caseRecord) {
-  return `${JSON.stringify(caseRecord, null, 2)}\n`;
+  return `${formatPublicJson(caseRecord)}\n`;
 }
 
 export function serializeSvg(svg, options = {}) {
@@ -119,7 +134,6 @@ function appendTable(document, body, className, label, headers, rows) {
 function appendEvidence(document, section, evidence) {
   for (const anchor of evidence) {
     const quote = textElement(document, 'blockquote', anchor.quote);
-    quote.append(textElement(document, 'small', `Block ${anchor.block_id}`));
     section.append(quote);
     if (anchor.text) section.append(textElement(document, 'p', anchor.text));
   }
@@ -142,11 +156,12 @@ export function serializeMatrixHtml(analysis, options = {}) {
       })]);
       appendTable(document, body, 'claim-matrix', 'Claim stance matrix',
         ['Made by \\ About', ...data.columns.map((column) => column.name)], rows);
-      const names = new Map(data.rows.map((row) => [row.id, row.name]));
+      const speakers = new Map(data.rows.map((row) => [row.id, row.name]));
+      const subjects = new Map(data.columns.map((row) => [row.id, row.name]));
       for (const claim of data.cells) {
         const section = document.createElement('section');
         section.append(
-          textElement(document, 'h2', `${claim.claimId}: ${names.get(claim.rowId)} → ${names.get(claim.columnId)}`),
+          textElement(document, 'h2', `${claim.claimId}: ${speakers.get(claim.rowId)} → ${subjects.get(claim.columnId)}`),
           textElement(document, 'p', claim.statement),
         );
         appendEvidence(document, section, claim.evidence);

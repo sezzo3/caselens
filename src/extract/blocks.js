@@ -20,46 +20,48 @@ function positionalPath(element, root) {
   return parts.join(' > ');
 }
 
-function inside(element, ancestor) {
-  for (let current = element; current?.nodeType === 1; current = current.parentElement) {
-    if (current === ancestor) return true;
-  }
-  return false;
-}
+const INLINE = new Set(['a','abbr','b','bdi','bdo','br','cite','code','data','del','dfn','em','i','ins','kbd','mark','q','ruby','rt','s','samp','small','span','strong','sub','sup','u','var','wbr']);
+const SKIP = new Set([...MEDIA,'script','style','template','noscript','nav','table','button','input','select','textarea','form']);
 
-/** Walk readable DOM in document order, without emitting structured/media subtrees as prose. */
+/** Walk visible DOM in order. Preserve inline text runs on both sides of blocks. */
 export function extractBlocks(root, options = {}) {
   if (!root?.querySelectorAll) return [];
-  const excluded = options.exclude || [];
-  const candidates = [
-    ...(BLOCK_TAGS.has(root.localName) ? [root] : []),
-    ...root.querySelectorAll(Array.from(BLOCK_TAGS).join(',')),
-  ];
-  const blocks = [];
-  let previousText = null;
-  for (const element of candidates) {
-    if (!isVisible(element, options.styleOf) || excluded.some((item) => item && inside(element, item))) continue;
-    let nested = false;
-    let media = false;
-    for (let parent = element.parentElement; parent && parent !== root.parentElement; parent = parent.parentElement) {
-      if (BLOCK_TAGS.has(parent.localName)) { nested = true; break; }
-      if (MEDIA.has(parent.localName)) { media = true; break; }
-    }
-    if (nested || media) continue;
-    const code = element.localName === 'pre';
-    const text = code ? (element.textContent || '').replace(/\r\n?/g, '\n').trim() : visibleText(element, options.styleOf);
-    if (!text || (!code && !normalizeText(text))) continue;
-    if (text === previousText) continue;
-    previousText = text;
-    blocks.push({
-      id: `b${blocks.length}`,
-      type: typeOf(element),
-      text,
-      path: positionalPath(element, root),
-      sourceUrl: options.url || root.ownerDocument?.location?.href || 'https://example.invalid/',
-      pageNumber: null,
-    });
+  const excluded=new Set(options.exclude||[]);
+  const blocks=[];
+  let previousText;
+  const sourceUrl=options.url || root.ownerDocument?.location?.href || 'https://example.invalid/';
+  const skip = element => excluded.has(element) || SKIP.has(element.localName) || !isVisible(element,options.styleOf);
+  function emit(element,text,type='p'){
+    if(!text || text===previousText)return;
+    previousText=text;
+    blocks.push({id:`b${blocks.length}`,type,text,path:positionalPath(element,root),sourceUrl,pageNumber:null});
   }
+  function inlineText(node){
+    if(node.nodeType===3)return node.nodeValue||'';
+    if(node.nodeType!==1 || skip(node))return '';
+    if(node.localName==='br')return ' ';
+    if(node.localName==='time')return visibleText(node,options.styleOf);
+    return Array.from(node.childNodes||[]).map(inlineText).join('');
+  }
+  function walk(element,depth=0){
+    if(depth>=100 || skip(element))return;
+    if(BLOCK_TAGS.has(element.localName)){
+      const code=element.localName==='pre';
+      emit(element,code?(element.textContent||'').replace(/\r\n?/g,'\n').trim():visibleText(element,options.styleOf),typeOf(element));
+      return;
+    }
+    let run='';
+    const flush=()=>{emit(element,normalizeText(run));run='';};
+    for(const node of element.childNodes||[]){
+      if(node.nodeType===3 || (node.nodeType===1 && (INLINE.has(node.localName)||node.localName==='time'))){
+        run+=inlineText(node);
+      }else if(node.nodeType===1 && !skip(node)){
+        flush();walk(node,depth+1);
+      }
+    }
+    flush();
+  }
+  walk(root);
   return blocks;
 }
 

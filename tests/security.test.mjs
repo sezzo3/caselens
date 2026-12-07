@@ -99,11 +99,11 @@ test('saving a custom host requests its exact origin and switching away revokes 
  assert.deepEqual(calls,[['remove',{origins:['https://old.test/*']}] ]);
 });
 
-test('capture persists evidence locally only, and Clear case wipes captured results too',async()=>{
+test('capture stores nothing new, and Clear case wipes legacy results too',async()=>{
  const {CaptureSession,createCaptureState}=await import('../src/capture/session.js');
  let data={'caselens.cases':{one:{text:'case'}},caselensCapture:{result:{text:'secret'}}};
  const local={get:async()=>structuredClone(data),set:async v=>Object.assign(data,v)};
  const capture=new CaptureSession({storage:{local}},{}); await capture.update(createCaptureState());
- assert.ok(data.caselensCapture); await store.clearCase('one',local); assert.equal(data.caselensCapture,null);
+ assert.ok(data.caselensCapture); assert.deepEqual(data.caselensCapture,{result:{text:'secret'}}); await store.clearCase('one',local); assert.equal(data.caselensCapture,null);
 });
 

@@ -34,6 +34,7 @@ test('graph and timeline render at narrow width and expose verbatim evidence on 
     assert.ok(mark);
     hover(window, mark);
     assert.match(container.querySelector('.chart-tooltip').textContent, /Alice met Bob/);
+    assert.doesNotMatch(container.querySelector('.chart-tooltip').textContent, /Block b0/);
     assert.equal(container.querySelectorAll('script, img').length, 0, 'hostile fixture text stays text');
     cleanup();
   }
@@ -73,7 +74,8 @@ test('tab view keeps demo labelling and renders raw JSON as literal text', (t) =
   assert.equal(container.querySelectorAll('svg.node-layer circle').length, 4);
   view.selectTab('raw');
   const raw = container.querySelector('pre.raw-json');
-  assert.equal(raw.textContent, JSON.stringify(analysis, null, 2));
+  assert.deepEqual(JSON.parse(raw.textContent), JSON.parse(JSON.stringify(analysis, (k, v) => k === 'block_id' ? undefined : v)));
+  assert.doesNotMatch(raw.textContent, /block_id/);
   assert.equal(raw.querySelectorAll('script, img').length, 0);
   assert.equal(container.querySelector('[data-tab="raw"]').getAttribute('aria-selected'), 'true');
 });
@@ -97,4 +99,81 @@ test('static sink audit bans HTML parsing sinks in every panel JavaScript source
   const html = await readFile(new URL('../panel/index.html', import.meta.url), 'utf8');
   assert.doesNotMatch(html, /<script[^>]+src=["']https?:/i);
   assert.match(html, /type=["']module["'][^>]+src=["']panel\.js["']/);
+});
+
+test('disconnected entities and long labels stay inside a narrow entity chart', (t) => {
+  const { container, window } = host();
+  const name = 'Democratic National Committee with a very long overflow label';
+  const data = { links: [], nodes: Array.from({ length: 14 }, (_, i) => ({
+    id: 'n' + i, name: i ? 'Node ' + i : name, mentions: i * 1000,
+    confidence: 0.8, type: 'org', evidence: [],
+  })) };
+  t.after(renderGraph(container, data, { width: 280, height: 220 }));
+  const nodes = [...container.querySelectorAll('.entity-node')];
+  assert.equal(nodes.length, 14);
+  assert.equal(new Set(nodes.map(node => node.getAttribute('transform'))).size, 14);
+  for (const node of nodes) {
+    const [x, y] = node.getAttribute('transform').slice(10, -1).split(',').map(Number);
+    const radius = Number(node.querySelector('circle').getAttribute('r'));
+    const label = node.querySelector('text');
+    const halfLabel = Array.from(label.textContent).length * 5;
+    assert.ok(x - Math.max(radius, halfLabel) >= 0 && x + Math.max(radius, halfLabel) <= 280);
+    assert.ok(y >= radius && y + Number(label.getAttribute('y')) < 220);
+  }
+  assert.match(nodes[0].querySelector('text').textContent, /…$/);
+  hover(window, nodes[0]);
+  assert.equal(container.querySelector('.tooltip-title').textContent, name);
+});
+
+test('height-only resize notifications preserve the existing graph; width changes resize it once', async (t) => {
+  const {container} = host();
+  let callback, width = 360;
+  class Observer {
+    constructor(listener) { callback = listener; }
+    observe() {}
+    disconnect() {}
+  }
+  Object.defineProperty(container, 'clientWidth', {get: () => width});
+  const view = createChartView(container, { ResizeObserver: Observer });
+  t.after(view.destroy);
+  view.setAnalysis(analysis, extraction);
+  const original = container.querySelector('svg');
+  callback(); callback(); callback();
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(container.querySelector('svg'), original);
+  width = 305;
+  callback(); callback();
+  await new Promise(resolve => setTimeout(resolve, 35));
+  const resized = container.querySelector('svg');
+  assert.notEqual(resized, original);
+  assert.match(resized.getAttribute('viewBox'), /^0 0 305 /);
+  callback();
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(container.querySelector('svg'), resized);
+});
+
+test('timeline with one event and no entities shows its date, description and evidence', () => {
+  const { container } = host();
+  const view = createChartView(container);
+  const event = {id:'v9', date:'2026-01-30', date_precision:'day', description:'Records published', entities:[],
+    evidence:[{block_id:'b7',quote:'The records were published on January 30.'}]};
+  view.setAnalysis({entities:[], events:[event], relations:[], claims:[]}, []);
+  view.selectTab('timeline');
+  const item = container.querySelector('.timeline-list .finding-card');
+  assert.match(item.textContent, /2026-01-30.*Records published.*The records were published/);
+  assert.equal(container.querySelectorAll('.time-axis .tick').length, 1);
+  assert.equal(container.querySelector('.brush-layer'), null);
+  view.setAnalysis({entities:[], events:[{...event, date:'', date_precision:'unknown'}], relations:[], claims:[]}, []);
+  assert.match(container.querySelector('.timeline-list').textContent, /Date not stated/);
+  assert.equal(container.querySelector('.time-axis'), null);
+  view.destroy();
+});
+
+test('claims show statements and evidence without hovering over the stance matrix', () => {
+  const {container} = host();
+  const cleanup = renderMatrix(container, toClaimMatrix(analysis));
+  assert.match(container.querySelector('.finding-list').textContent, /Alice says Bob.*paid Acme.*Bob financed Acme/);
+  assert.equal(container.querySelector('.claim-overview').hasAttribute('open'), false);
+  assert.equal(container.querySelectorAll('.finding-list script').length, 0);
+  cleanup();
 });

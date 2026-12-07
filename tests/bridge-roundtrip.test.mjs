@@ -30,7 +30,7 @@ test('SW connects lazily and accepts bridge RPC only from exact extension panel,
  const oldChrome=globalThis.chrome, oldWS=globalThis.WebSocket; let listener;
  const prefix='chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/';
  globalThis.WebSocket=WS;
- globalThis.chrome={runtime:{id:'id',getURL:p=>prefix+p,onInstalled:{addListener(){}},onMessage:{addListener(fn){listener=fn;}},sendMessage:async()=>{}},storage:{local:{get:async()=>({bridge:{enabled:true,port:8765,token:'SW-TOKEN'}})}},sidePanel:{}};
+ globalThis.chrome={action:{onClicked:{addListener(){}}},runtime:{id:'id',getURL:p=>prefix+p,onInstalled:{addListener(){}},onMessage:{addListener(fn){listener=fn;}},sendMessage:async()=>{}},storage:{local:{get:async()=>({bridge:{enabled:true,port:8765,token:'SW-TOKEN'}})}},sidePanel:{}};
  try {
  const before=WS.instances.length; await import('../src/sw.js'); assert.equal(WS.instances.length,before);
  assert.equal(listener({type:'BRIDGE_CONNECT'},{id:'id',url:'https://evil.test',tab:{id:1}},()=>{}),false);

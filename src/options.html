@@ -27,7 +27,6 @@
       </select>
     </label>
     <label id="key-field">API key <input id="api-key" type="password" autocomplete="off"></label>
-    <label>Model <input id="model" required></label>
     <label id="base-url-field" hidden>Base URL <input id="base-url" type="url" placeholder="http://127.0.0.1:11434/v1"></label>
     <fieldset id="ssh-fields" hidden><legend>Remote over SSH</legend>
       <p>The remote AI endpoint receives page content. Use the local bridge to open the tunnel.</p>
@@ -35,6 +34,13 @@
       <label>Username <input id="ssh-user"></label><label>Auth mode <select id="ssh-auth"><option value="agent">Agent key</option><option value="keyfile">Key file path</option><option value="password">Password (never saved)</option></select></label>
       <label>Key file path <input id="ssh-key-path"></label><label>Remote AI port <input id="ssh-remote-port" type="number" value="11434" min="1" max="65535"></label>
     </fieldset>
+    <button id="test-connection" type="button">Test connection</button>
+    <label>Model
+      <select id="model" aria-describedby="model-help" disabled>
+        <option value="">Test connection to load models</option>
+      </select>
+    </label>
+    <p id="model-help">Test connection asks the selected API which models it lists. No page content or analysis prompt is sent.</p>
     <fieldset><legend>Optional local MCP bridge</legend>
       <label><input id="bridge-enabled" type="checkbox">Enable MCP bridge</label>
       <label>Loopback port <input id="bridge-port" type="number" min="1" max="65535" value="8765"></label>

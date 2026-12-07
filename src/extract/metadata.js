@@ -39,18 +39,18 @@ function typesOf(node) {
 }
 
 function safeKey(key) {
-  return typeof key === 'string' && !DANGEROUS_KEYS.has(key) && !ASSET_KEYS.has(key.toLowerCase().replace(/[_-]/g, ''));
+  return typeof key === 'string' && key.length <= 200 && !DANGEROUS_KEYS.has(key) && !ASSET_KEYS.has(key.toLowerCase().replace(/[_-]/g, ''));
 }
 
 function cleanText(value, max = METADATA_LIMITS.valueChars) {
   return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '';
 }
 
-function resolveHttpUrl(value, baseUrl) {
+function resolveHttpUrl(value, baseUrl, max = 2000) {
   if (typeof value !== 'string' || !value.trim()) return null;
   try {
     const url = new URL(value.trim(), baseUrl);
-    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.href.length > max) return null;
     return url.href;
   } catch {
     return null;
@@ -303,7 +303,8 @@ function readMicrodataRoots(roots, walker, baseUrl, styleOf) {
 /** Extract bounded, page-supplied metadata. Returned hints are untrusted. */
 export function extractMetadata(document, options = {}) {
   const url = options.url || document.location?.href || 'https://example.invalid/';
-  const baseUrl = resolveHttpUrl(url, url) || 'https://example.invalid/';
+  const localUrl = /^file:\/\/\//i.test(url) && url.length<=8192 ? url : null;
+  const baseUrl = localUrl || resolveHttpUrl(url, url, 8192) || 'https://example.invalid/';
   const styleOf = options.styleOf;
   const walker = makeDomWalker(document, options);
   const scripts = [];
@@ -328,7 +329,7 @@ export function extractMetadata(document, options = {}) {
   const state = { jsonLdBytes: 0, truncatedJson: false };
   const jsonLd = [];
   for (const script of scripts) {
-    if (jsonLd.length >= METADATA_LIMITS.jsonLdNodes) break;
+    if (jsonLd.length >= METADATA_LIMITS.jsonLdNodes) {state.truncatedJson=true;break;}
     const text = readBoundedScript(script, state);
     if (text === null) continue;
     try {
@@ -338,6 +339,7 @@ export function extractMetadata(document, options = {}) {
     }
   }
 
+  if(state.truncatedJson) options.onWarning?.('structured-metadata-limit-reached');
   const openGraph = {};
   let standardDescription = '';
   let standardAuthor = '';
@@ -357,7 +359,7 @@ export function extractMetadata(document, options = {}) {
   for (const link of links) {
     const rel = (link.getAttribute('rel') || '').toLowerCase().split(/\s+/);
     if (rel.includes('canonical')) {
-      canonicalUrl = resolveHttpUrl(link.getAttribute('href'), baseUrl);
+      canonicalUrl = resolveHttpUrl(link.getAttribute('href'), baseUrl, 8192);
       if (canonicalUrl) break;
     }
   }

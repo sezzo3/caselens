@@ -74,11 +74,11 @@ test('export uses the rendered merged snapshot, not a different selector or newe
   await flow.accept(result('ALICE','https://b.test'));
   view.selectTab('raw');
   const displayed=JSON.parse(document.querySelector('.raw-json').textContent);
-  await view.exportCase();
+  await view.exportRawCase();
   assert.deepEqual(JSON.parse(files[0]),displayed);
   assert.equal(displayed.analyses.length,2);
   view.setAnalysis(result('Demo','https://demo.test').analysis,null,{demo:true});
-  await view.exportCase();
+  await view.exportRawCase();
   assert.equal(files.length,1);
   assert.match(document.querySelector('.export-status').textContent,/real case|live case/i);
   view.destroy();
@@ -119,4 +119,21 @@ test('two pages in the live case flow merge entities before rendering and surviv
   const reopened = createCaseFlow({storage:local,render:r=>renders.push(r)});
   await reopened.init();
   assert.deepEqual(renders.at(-1),record);
+});
+
+test('a claim with unnamed speaker and subject survives storage and is displayed without inventing entities', async () => {
+  const local = storage();
+  const {document} = parseHTML('<div id="chart"></div>');
+  const view = createChartView(document.querySelector('#chart'));
+  const flow = createCaseFlow({storage:local,render:(record,blocks)=>view.setCase(record,blocks)});
+  await flow.init();
+  const evidence = 'Records were withheld pending review.';
+  await flow.accept({
+    extraction:{url:'https://example.test',blocks:[{id:'b0',text:evidence}]},
+    analysis:{entities:[],relations:[],events:[],claims:[{id:'c1',statement:evidence,made_by:null,about:null,stance:'neutral',
+      confidence:0.8,evidence:[{block_id:'b0',quote:evidence}]}]},
+  });
+  view.selectTab('claims');
+  assert.match(document.querySelector('.finding-card').textContent,/Speaker not named.*Subject not named.*Records were withheld/);
+  view.destroy();
 });

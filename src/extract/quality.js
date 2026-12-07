@@ -27,15 +27,19 @@ export function isVisible(element, styleOf) {
 
 export function visibleText(root, styleOf) {
   const parts = [];
+  const blockBoundary = new Set(['br','div','section','article','p','li','blockquote','h1','h2','h3','h4','h5','h6','td','th','tr','dt','dd']);
   function walk(element) {
     if (excludedTextTags.has(element.localName) || !isVisible(element, styleOf)) return;
+    const boundary = blockBoundary.has(element.localName);
+    if (boundary) parts.push(' ');
     for (const child of element.childNodes || []) {
       if (child.nodeType === 3) parts.push(child.nodeValue || '');
       else if (child.nodeType === 1) walk(child);
     }
+    if (boundary) parts.push(' ');
   }
   if (root) walk(root);
-  return normalizeText(parts.join(' '));
+  return normalizeText(parts.join(''));
 }
 
 function directChildSignature(element) {
@@ -91,7 +95,7 @@ export function measureQuality(root, options = {}) {
 export function passesQuality(quality) {
   return (quality.chars >= 400 && quality.paragraphs >= 2 && quality.linkDensity < 0.5)
     || (quality.chars >= 120 && quality.paragraphs >= 1 && quality.linkDensity < 0.25)
-    || quality.datasetRows >= 3
+    || (quality.datasetRows >= 3 && quality.chars >= 30 && quality.linkDensity < 0.65)
     || quality.tableRows >= 2;
 }
 

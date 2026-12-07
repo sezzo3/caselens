@@ -27,7 +27,7 @@ test('semantic fixture prefers its high-quality main landmark', async () => {
   assert.doesNotMatch(result.root.textContent, /Secondary article text/);
 });
 
-test('short repeated records pass the structural dataset quality gate', async () => {
+test('a link-heavy index remains readable but does not receive high extraction confidence', async () => {
   const { document, styleOf, rectOf } = await loadFixture('list-page.html');
 
   const result = selectMainContent(document, { styleOf, rectOf });
@@ -35,7 +35,7 @@ test('short repeated records pass the structural dataset quality gate', async ()
   assert.equal(result.strategy, 'semantic');
   assert.equal(result.root.localName, 'main');
   assert.ok(result.quality.datasetRows >= 3);
-  assert.equal(result.confidence, 'high');
+  assert.equal(result.confidence, 'low');
 });
 
 test('article fixture selects its semantic article without mutating the live document', async () => {
@@ -105,7 +105,7 @@ test('junk Defuddle output falls through to Readability on a fresh clone', () =>
   assert.equal(defuddleOptions.useAsync, false);
   assert.equal(defuddleOptions.removeImages, true);
   assert.equal(defuddleOptions.markdown, false);
-  assert.equal(defuddleOptions.debug, true);
+  assert.equal(defuddleOptions.debug, false);
   assert.equal(readabilityOptions.charThreshold, 140);
   assert.equal(readabilityOptions.serializer(readabilityOptions), readabilityOptions);
   assert.equal(readabilityOptions.disableJSONLD, undefined);

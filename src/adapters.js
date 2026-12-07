@@ -55,12 +55,13 @@ export function toClaimMatrix(analysis) {
     }
     if (!seenColumns.has(claim.about)) {
       seenColumns.add(claim.about);
-      columns.push({ id: claim.about, name: entities.get(claim.about).name });
+      columns.push({ id: claim.about, name: entities.get(claim.about)?.name || 'Subject not named' });
     }
   }
+  const rows = analysis.entities.filter(entity => seenRows.has(entity.id)).map(({id, name}) => ({id, name}));
+  if (analysis.claims.some(claim => claim.made_by === null)) rows.push({id:null, name:'Speaker not named'});
   return {
-    rows: analysis.entities.filter((entity) => seenRows.has(entity.id))
-      .map((entity) => ({ id: entity.id, name: entity.name })),
+    rows,
     columns,
     cells: analysis.claims.map((claim) => ({
       rowId: claim.made_by, columnId: claim.about, stance: claim.stance,

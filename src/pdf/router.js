@@ -1,6 +1,12 @@
 /** Decide how the active tab will be extracted without performing any network request. */
 export function routeExtraction({ url, contentType = '', embedUrl = '' }) {
-  if (embedUrl) return { kind: 'pdf', url: new URL(embedUrl, url).href };
+  if (embedUrl) {
+    try {
+      const parent=new URL(url), source=new URL(embedUrl,parent);
+      if(['http:','https:'].includes(source.protocol) && source.origin===parent.origin
+        && !source.username && !source.password && source.href.length<=8192) return {kind:'pdf',url:source.href};
+    } catch { /* unusable embed: leave the parent page as the source */ }
+  }
   const mime = String(contentType).split(';', 1)[0].trim().toLowerCase();
   let pathname = '';
   try { pathname = new URL(url).pathname.toLowerCase(); } catch { pathname = String(url).split(/[?#]/, 1)[0].toLowerCase(); }
@@ -17,6 +23,7 @@ export function tabUrlError(url) {
   }
   try {
     const parsed = new URL(url);
+    if(parsed.username || parsed.password || parsed.href.length>8192) return 'CaseLens cannot analyse a URL containing credentials or exceeding its length limit.';
     if (parsed.hostname === 'chromewebstore.google.com'
       || (parsed.hostname === 'chrome.google.com' && parsed.pathname.startsWith('/webstore'))) {
       return 'Chrome does not allow extensions to analyse the Chrome Web Store.';
@@ -30,7 +37,8 @@ export function tabUrlError(url) {
 
 export function friendlyAnalysisError(error, url = '') {
   const message = String(error?.message || error || 'unknown error');
-  if (String(url).startsWith('file:') || /Cannot access (?:a )?file|file:\/\/.*not allowed|Access to file/i.test(message)) {
+  if (/Cannot access (?:a )?file|file:\/\/.*not allowed|Access to file|not allowed to load local resource/i.test(message)
+    || (String(url).startsWith('file:') && /permission|access denied|^denied$/i.test(message))) {
     return 'Allow CaseLens access to file URLs in chrome://extensions, then try again.';
   }
   if (/Chrome Web Store|chromewebstore/i.test(message)) return 'Chrome does not allow extensions to analyse the Chrome Web Store.';

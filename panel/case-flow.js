@@ -9,7 +9,7 @@ export function createCaseFlow({ storage = globalThis.chrome.storage.local, rend
     const record = await getCase(id, storage);
     activeId = id;
     await storage.set({ 'caselens.activeCaseId': id });
-    render(record, { blocks: record.analyses.flatMap(a => a.pageProvenance.blocks || []) });
+    render(record, { blocks: record.analyses.flatMap(a => a?.pageProvenance?.blocks || []) });
     return record;
   }
   return {
@@ -33,10 +33,18 @@ export function createCaseFlow({ storage = globalThis.chrome.storage.local, rend
       if (!validateAnalysis(value, extraction)) throw new Error('Invalid analysis; case was not changed');
       const prefix = globalThis.crypto.randomUUID();
       const blocks = new Map();
+      const originals = new Map((extraction.blocks || []).map(block => [block.id, block]));
       for (const item of [...value.entities, ...value.relations, ...value.events, ...value.claims]) {
         for (const anchor of item.evidence_spans || item.evidence || []) {
+          const original = originals.get(anchor.block_id);
           anchor.block_id = `${prefix}:${anchor.block_id}`;
-          if (!blocks.has(anchor.block_id)) blocks.set(anchor.block_id, { id: anchor.block_id, text: '', sourceUrl: extraction.url });
+          if (!blocks.has(anchor.block_id)) {
+            blocks.set(anchor.block_id, {
+              id:anchor.block_id, text:'', sourceUrl:original?.sourceUrl || extraction.url,
+              ...(Number.isInteger(original?.pageNumber) ? {pageNumber:original.pageNumber} : {}),
+              ...(original?.evidenceRow ? {evidenceRow:original.evidenceRow, evidenceColumn:original.evidenceColumn} : {}),
+            });
+          }
           const block = blocks.get(anchor.block_id);
           block.text += `${anchor.quote}\n`;
         }

@@ -29,8 +29,7 @@ export function render(container, data, options = {}) {
       cell.dataset.pair = `${source.id}:${target.id}`;
       cell.setAttribute('tabindex', '0');
       if (pair && source.id !== target.id) {
-        const show = (event) => tooltip.show(event, `${source.name} + ${target.name}: ${count} shared block${count === 1 ? '' : 's'}`, pair.evidence,
-          pair.blockIds.map((id) => `Shared extraction block: ${id}`));
+        const show = (event) => tooltip.show(event, `${source.name} + ${target.name}: ${count} shared passage${count === 1 ? '' : 's'}`, pair.evidence);
         cell.addEventListener('pointerenter', show);
         cell.addEventListener('focus', show);
         cell.addEventListener('pointerleave', tooltip.hide);

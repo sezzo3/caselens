@@ -1,6 +1,6 @@
-import { buildAnalysisPrompt } from './prompts.js';
+import { buildAnalysisPrompt, sourcePassages } from './prompts.js';
 import { chat, resolveProvider } from './providers.js';
-import { validateAnalysis } from './schema.js';
+import { validateAnalysis, recoverValidFindings } from './schema.js';
 
 const HOSTED = new Set(['llmgate', 'openrouter', 'openai', 'anthropic']);
 
@@ -16,6 +16,9 @@ function mapError(error, settings) {
   const status = httpStatus(error);
   if (settings.provider === 'llmgate' && status === 429) {
     return new Error('LLMGate rate limit reached; wait before trying again.');
+  }
+  if (settings.provider === 'llmgate' && status === 404) {
+    return new Error('LLMGate did not find the selected model. In Provider options, test the connection and choose a listed model.');
   }
   if ((settings.provider === 'openrouter' || settings.provider === 'openai') && status === 404) {
     const catalogue = settings.provider === 'openrouter'
@@ -38,22 +41,44 @@ function promptMetadata(meta) {
   const result = {};
   for (const key of ['url', 'canonicalUrl', 'title', 'lang', 'siteName', 'author',
     'publishedAt', 'modifiedAt', 'description', 'sourceType', 'analysisHints', 'structured', 'toolContext']) {
-    if (meta?.[key] !== undefined) result[key] = meta[key];
+    if (meta?.[key] !== undefined) {
+      result[key] = key==='url' && /^file:/i.test(meta[key]) ? '' : meta[key];
+    }
   }
   return result;
 }
 
-function parseModelOutput(raw, extraction) {
+function resolveEvidenceReferences(value, refs) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  for (const key of ['entities', 'relations', 'events', 'claims']) {
+    const field = key === 'entities' ? 'evidence_spans' : 'evidence';
+    if (!Array.isArray(value[key])) continue;
+    for (const row of value[key]) {
+      if (!Array.isArray(row?.[field])) continue;
+      row[field] = row[field].map(anchor => {
+        if (!anchor || !Object.hasOwn(anchor, 'ref')) return anchor;
+        const source = typeof anchor.ref === 'string' && refs.get(anchor.ref);
+        // An invalid reference stays invalid; never let it smuggle a quote.
+        if (!source || Object.keys(anchor).length !== 1) return null;
+        return key === 'entities' ? { ...source, note: '' } : { ...source };
+      });
+    }
+  }
+  return value;
+}
+
+function parseModelOutput(raw, extraction, refs) {
   const stripped = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
   let value;
   try {
-    value = JSON.parse(stripped);
+    value = resolveEvidenceReferences(JSON.parse(stripped), refs);
   } catch (error) {
     return { value: null, error: `invalid JSON (${error.message})` };
   }
-  return validateAnalysis(value, extraction)
+  let detail;
+  return validateAnalysis(value, extraction, reason => { detail = reason; })
     ? { value, error: null }
-    : { value: null, error: 'strict schema, id reference, resource bound, or verbatim evidence validation failed' };
+    : { value: null, candidate: value, error: detail || 'Analysis could not be validated.' };
 }
 
 export function buildPageFacts(extraction) {
@@ -66,14 +91,17 @@ export function buildPageFacts(extraction) {
 }
 
 /** Analyse captured text with deliberate user settings; no tools are exposed. */
-export async function analyse(text, meta, settings, { fetchImpl } = {}) {
+export async function analyse(text, meta, settings, { fetchImpl, onPartial, onCoverage } = {}) {
   const provider = resolveProvider(settings.provider, settings);
   if (HOSTED.has(settings.provider) && !settings.apiKey) {
     throw new Error('Set your LLM key in options');
   }
-  let model = settings.model || provider.defaultModel;
+  const model = settings.model || provider.defaultModel;
   if (!model) throw new Error('A model is required');
-  const prompt = buildAnalysisPrompt(text, promptMetadata(meta));
+  const passages = sourcePassages(meta?.blocks);
+  onCoverage?.({selected: passages.selected, total: passages.total});
+  const evidence = {extraction: { ...meta, blocks: meta?.blocks || [] }};
+  const prompt = buildAnalysisPrompt(passages.text, promptMetadata(meta), {selected:passages.selected, total:passages.total, truncated:meta?.truncated});
   const initialMessages = [
     { role: 'system', content: prompt.system },
     { role: 'user', content: prompt.user },
@@ -84,12 +112,15 @@ export async function analyse(text, meta, settings, { fetchImpl } = {}) {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         return await chat(provider, {
-          apiKey: settings.apiKey, model: selectedModel, messages, fetchImpl,
+          apiKey: settings.apiKey, model: selectedModel, messages, fetchImpl, signal: AbortSignal.timeout(25000),
           ...(provider.api === 'openai'
             ? { responseFormat: { type: 'json_object' } }
             : { assistantPrefill: '{' }),
         });
       } catch (error) {
+        if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+          throw new Error('The model provider did not respond in time. No analysis was saved.', {cause:error});
+        }
         lastError = error;
         if (!isNetworkError(error) || attempt === 2) break;
       }
@@ -97,28 +128,41 @@ export async function analyse(text, meta, settings, { fetchImpl } = {}) {
     throw mapError(lastError, settings);
   }
 
-  let raw;
-  try {
-    raw = await complete(initialMessages, model);
-  } catch (error) {
-    if (settings.provider !== 'llmgate' || httpStatus(error) !== 404) throw error;
-    model = 'glm-5.3';
-    raw = await complete(initialMessages, model);
-  }
+  let raw = await complete(initialMessages, model);
 
-  let parsed = parseModelOutput(raw, meta);
+  let parsed = parseModelOutput(raw, evidence.extraction, passages.refs);
   if (!parsed.error) return parsed.value;
+  const partial = recoverValidFindings(parsed.candidate, evidence.extraction);
+  const lostCategories = ['events', 'claims'].filter(key =>
+    Array.isArray(parsed.candidate?.[key]) && parsed.candidate[key].length && !partial?.value[key].length);
+  function usePartial(result) {
+    onPartial?.(result.discarded);
+    return result.value;
+  }
+  if (partial && !lostCategories.length) return usePartial(partial);
+  const focus = lostCategories.length ? ` Recover the missing ${lostCategories.join(' and ')} first, and retain other supportable findings.` : '';
   const repairMessages = [
     ...initialMessages,
-    { role: 'assistant', content: raw },
-    { role: 'user', content: `your JSON failed: ${parsed.error}; return corrected JSON only` },
+    { role: 'user', content: `your JSON failed: ${parsed.error}; start over with strongly supported findings.${focus} Each citation must contain only a ref from the numbered passages above. Omit any item without a supporting passage and remove references to omitted entities. Return corrected JSON only` },
   ];
-  raw = await complete(repairMessages, model);
-  parsed = parseModelOutput(raw, meta);
-  if (parsed.error) {
-    const error = new Error(`Analysis JSON validation failed after one repair: ${parsed.error}`);
-    error.rawOutput = raw;
+  try { raw = await complete(repairMessages, model); }
+  catch (error) {
+    if (partial) return usePartial(partial);
     throw error;
   }
-  return parsed.value;
+  parsed = parseModelOutput(raw, evidence.extraction, passages.refs);
+  const repair = parsed.error ? recoverValidFindings(parsed.candidate, evidence.extraction)
+    : {value:parsed.value, discarded:0};
+  if (repair) {
+    // Don't replace known good findings with a less useful response from the repair.
+    const score = result => result.value.events.length + result.value.claims.length;
+    const findsMissing = lostCategories.some(key => repair.value[key].length > 0);
+    if (!partial || (findsMissing && score(repair) >= score(partial))) {
+      return repair.discarded ? usePartial(repair) : repair.value;
+    }
+  }
+  if (partial) return usePartial(partial);
+  const error = new Error(`Analysis JSON validation failed after one repair: ${parsed.error}`);
+  error.rawOutput = raw;
+  throw error;
 }

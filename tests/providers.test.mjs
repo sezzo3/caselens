@@ -15,7 +15,7 @@ function mockFetch(response, calls) {
 
 test('provider registry resolves hosted and local presets', () => {
   assert.deepEqual(resolveProvider('llmgate'), {
-    baseUrl: 'https://api.llmgate.co/v1',
+    baseUrl: 'https://llmgate.co/v1',
     defaultModel: 'zai_coding_openai/glm-5.3-flash',
     api: 'openai',
   });

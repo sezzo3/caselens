@@ -101,7 +101,7 @@ function extractItem(item, options) {
     const children = Array.from(element.children).filter((child) => (
       !ignoredTags.has(child.localName) && isVisible(child, options.styleOf)
     ));
-    if (!children.length || /^(?:a|time|data|meta)$/.test(element.localName)) {
+    if (!children.length || /^(?:a|time|data|meta|p|h[1-6])$/.test(element.localName)) {
       values.set(path.join(' > '), leafValue(element, options));
       return;
     }
@@ -112,6 +112,8 @@ function extractItem(item, options) {
     const text = visibleText(item, options.styleOf);
     if (normalizeText(text)) values.set('value', text);
   } else {
+    const direct=normalizeText(Array.from(item.childNodes).filter(n=>n.nodeType===3).map(n=>n.nodeValue).join(' '));
+    if(direct)values.set('text',direct);
     for (const child of children) walk(child, []);
   }
   return values;
@@ -136,12 +138,28 @@ function alignRows(items, options) {
     vectors.add(vector);
     return true;
   });
-  const columns = unique.slice(0, MAX_COLUMNS);
-  const rows = extracted.map((values) => Object.fromEntries(columns.map((column) => [column, values.get(column) || ''])));
+  const rawColumns = unique.slice(0, MAX_COLUMNS);
+  const used = new Set();
+  const columns=rawColumns.map((col,i)=>{
+    const base=col.length<=170 && !['__proto__','prototype','constructor','image','src','srcset','logo','video','audio'].includes(col.toLowerCase())
+      ? col : `column_${i+1}`;
+    let label=base;
+    for(let suffix=2;used.has(label.toLowerCase());suffix++)label=`${base}_${suffix}`;
+    used.add(label.toLowerCase());
+    return label;
+  });
+  const limit=Math.min(1800,Math.floor(22000/Math.max(1,columns.length)));
+  let clipped = rawColumns.some(col=>col.length>170);
+  const rows = extracted.map(values => Object.fromEntries(rawColumns.map((column,i)=>{
+    const value=values.get(column)||'';
+    clipped ||= value.length>limit;
+    const end=value.length>limit && /[\uD800-\uDBFF]/.test(value[limit-1]) ? limit-1:limit;
+    return [columns[i],value.slice(0,end)];
+  })));
   return {
     columns,
     rows,
-    columnCapped: unique.length > MAX_COLUMNS,
+    columnCapped: unique.length > MAX_COLUMNS, clipped,
     rowCapped: items.length > MAX_ROWS,
   };
 }
@@ -164,17 +182,27 @@ function makeCandidate(parent, items, originalCount, options) {
     + median(textLengths)
     + shapeUniformity * 50
     + aligned.columns.length * 20
-    - linkDensity * 3000
+    - linkDensity * (aligned.columns.length >= 2 ? 450 : 3000)
     - (isBoilerplate ? 500 : 0);
+  const namedFields = aligned.columns.filter(name => /(?:^| > )(?:date|time|price|location|author|link|data|name)(?:$|[_ ])/.test(name));
+  const bareText = items.every(item => !item.children.length)
+    && textLengths.every(length => length <= 180);
+  const distinctFields = aligned.columns.length >= 2 && namedFields.length > 0;
+  const titleAndNonProse = items.every(item => item.querySelector('h1,h2,h3,h4')
+    && [...item.children].some(child => ['span','data','time','a','div'].includes(child.localName)
+      && !child.querySelector('p')) && !item.querySelector('p'));
+  if (!bareText && !distinctFields && !titleAndNonProse) return null;
   return {
     score,
     warnings: [
+      ...(aligned.clipped ? ['structured-value-limit-reached'] : []),
       ...(aligned.columnCapped ? ['record-column-limit-reached'] : []),
       ...(aligned.rowCapped ? ['record-row-limit-reached'] : []),
     ],
+    items,
     set: {
       id: '',
-      path: cssSelector(parent, options.root),
+      path: cssSelector(parent, options.root).slice(0,1800),
       itemCount: items.length,
       columns: aligned.columns,
       rows: aligned.rows,
@@ -202,8 +230,17 @@ function candidates(document, options) {
     }
     for (const group of groups.values()) {
       if (group.length < 3) continue;
+      // Paragraphs, list prose and inline emphasis repeat naturally. Only
+      // card containers or explicitly structured rows are record candidates.
+      const sample = group[0];
+      if (!['article','div','section'].includes(sample.localName)
+        && !['row','listitem'].includes(sample.getAttribute('role'))
+        && !(sample.localName === 'li' && sample.querySelector('time, h2, h3, [itemprop]') && sample.children.length >= 2)) continue;
       const items = widthCompatible(group, options.rectOf);
-      if (items.length >= 3) output.push(makeCandidate(parent, items, group.length, options));
+      if (items.length >= 3) {
+        const candidate = makeCandidate(parent, items, group.length, options);
+        if (candidate) output.push(candidate);
+      }
     }
   }
   return output;
@@ -221,7 +258,7 @@ export function detectRecords(document, options = {}) {
   for (const candidate of viable) {
     for (const warning of candidate.warnings) if (!warnings.includes(warning)) warnings.push(warning);
   }
-  return { recordSets: previews.length ? [previews[0]] : [], previews, warnings };
+  return { recordSets: previews.length ? [previews[0]] : [], previews, warnings, itemRoots: viable[0]?.items || [] };
 }
 
 export default detectRecords;

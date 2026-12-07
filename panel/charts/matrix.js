@@ -1,9 +1,22 @@
-import { emptyState, createTooltip, textElement } from './shared.js';
+import { emptyState, createTooltip, textElement, appendFindingEvidence } from './shared.js';
 
 export function render(container, data, options = {}) {
   if (!data.rows.length || !data.columns.length) return emptyState(container, 'No claims to chart.');
   container.replaceChildren();
   const document = container.ownerDocument;
+  const speakers = new Map(data.rows.map(({id, name}) => [id, name]));
+  const subjects = new Map(data.columns.map(({id, name}) => [id, name]));
+  const list = textElement(document, 'ul', 'finding-list', '');
+  for (const claim of data.cells) {
+    const item = textElement(document, 'li', 'finding-card', '');
+    item.append(
+      textElement(document, 'p', 'finding-meta', `Made by ${speakers.get(claim.rowId)} · About ${subjects.get(claim.columnId)} · ${claim.stance}`),
+      textElement(document, 'p', 'finding-summary', claim.statement),
+    );
+    appendFindingEvidence(document, item, claim.evidence, options.sources);
+    list.append(item);
+  }
+  container.append(list);
   const tooltip = createTooltip(container);
   const scroller = document.createElement('div');
   scroller.className = 'table-scroll';
@@ -11,7 +24,7 @@ export function render(container, data, options = {}) {
   table.setAttribute('aria-label', 'Claim stance matrix');
   const thead = document.createElement('thead');
   const header = document.createElement('tr');
-  header.append(textElement(document, 'th', '', 'Made by \ About'));
+  header.append(textElement(document, 'th', '', 'Speaker / subject'));
   for (const column of data.columns) header.append(textElement(document, 'th', '', column.name));
   thead.append(header);
   table.append(thead);
@@ -40,7 +53,9 @@ export function render(container, data, options = {}) {
   }
   table.append(tbody);
   scroller.append(table);
-  container.insertBefore(scroller, tooltipHost(container));
+  const overview = textElement(document, 'details', 'claim-overview', '');
+  overview.append(textElement(document, 'summary', '', 'Stance matrix'), scroller);
+  container.insertBefore(overview, tooltipHost(container));
   return () => tooltip.destroy();
 }
 

@@ -85,7 +85,7 @@ test('F-A: a class-less bare-link list cannot outrank six real cards', async () 
 
 test('F-C: warnings aggregate from viable candidates outside the top five', () => {
   const { document } = parseHTML(`<!doctype html><html><body>
-    ${Array.from({ length: 6 }, (_, group) => `<section>${Array.from({ length: 14 }, (_, row) => `<article><h2>Long ${group}-${row}</h2><p>${'evidence '.repeat(20)}</p></article>`).join('')}</section>`).join('')}
+    ${Array.from({ length: 6 }, (_, group) => `<section>${Array.from({ length: 14 }, (_, row) => `<article><h2>Long ${group}-${row}</h2><time datetime="2026-01-01">January 1</time><p>${'evidence '.repeat(20)}</p></article>`).join('')}</section>`).join('')}
     <div id="wide" class="sidebar">${Array.from({ length: 3 }, (_, row) => `<article><h2>Title ${row}</h2>${Array.from({ length: 55 }, (_, column) => `<span>value-${row}-${column}</span>`).join('')}</article>`).join('')}</div>
   </body></html>`);
   const result = detectRecords(document);

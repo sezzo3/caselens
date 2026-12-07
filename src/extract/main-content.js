@@ -38,7 +38,7 @@ function contentRoot(result, options) {
 }
 
 function candidate(root, strategy, qualityOptions) {
-  return root ? { root, strategy, quality: measureQuality(root, qualityOptions) } : null;
+  return root ? { root, strategy, qualityOptions, quality: measureQuality(root, qualityOptions) } : null;
 }
 
 function finish(candidateValue, confidence = 'medium') {
@@ -54,7 +54,27 @@ export function selectMainContent(document, options = {}) {
     || semanticRoots.indexOf(b.root) - semanticRoots.indexOf(a.root));
   candidates.push(...semanticCandidates);
   const semantic = semanticCandidates.find((item) => passesQuality(item.quality));
-  if (semantic) return finish(semantic, 'high');
+  if (semantic) {
+    const ancestor=semantic.root.parentElement?.closest('main,[role="main"]');
+    const broader=semanticCandidates.find(item=>item.root===ancestor);
+    if(broader && broader.quality.chars-semantic.quality.chars>=120
+      && broader.quality.linkDensity<=0.25 && passesQuality(broader.quality)
+      && broader.quality.boilerplateHits<=semantic.quality.boilerplateHits+1){
+      return {...finish(broader),warnings:['used-broader-prose-coverage']};
+    }
+    const body = candidate(semanticContext.clone.body, 'density', semanticContext.qualityOptions);
+    const omittedChars = (body?.quality.chars || 0) - semantic.quality.chars;
+    if (body && omittedChars >= 300 && (omittedChars >= 650 || omittedChars >= semantic.quality.chars * 0.35)) {
+      if (passesQuality(body.quality) && body.quality.linkDensity <= 0.25 && body.quality.boilerplateHits <= semantic.quality.boilerplateHits + 1) {
+        return {...finish(body), warnings:['used-broader-prose-coverage']};
+      }
+      return {...finish(semantic), warnings:['selected-content-covers-only-part-of-page']};
+    }
+    if (!semantic.quality.paragraphs || semantic.quality.linkDensity > 0.45) {
+      return {...finish(semantic), warnings:['link-heavy-or-structured-only-content']};
+    }
+    return finish(semantic, 'high');
+  }
 
   if (options.Defuddle) {
     try {
@@ -63,7 +83,7 @@ export function selectMainContent(document, options = {}) {
         useAsync: false,
         removeImages: true,
         markdown: false,
-        debug: true,
+        debug: false,
       });
       const parsed = candidate(contentRoot(defuddle.parse(), options), 'defuddle', context.qualityOptions);
       if (parsed) candidates.push(parsed);
