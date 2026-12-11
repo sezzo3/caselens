@@ -6,7 +6,7 @@ CaseLens is an OSINT Chrome extension that turns selected web pages into evidenc
 
 [Product gallery](https://baktiaya.com/#selected-work) · [Case study](https://baktiaya.com/work/caselens) · [Privacy policy](https://baktiaya.com/privacy) · [Terms of use](https://baktiaya.com/caselens-terms)
 
-**Development preview: v0.1.21.** To try it, load the extension unpacked in Chrome. Repository and portfolio updates are separate from Chrome Web Store review or distribution. See the [changelog](CHANGELOG.md) and [manual Chrome acceptance checklist](docs/DOGFOOD.md).
+**[Install CaseLens from the Chrome Web Store](https://chromewebstore.google.com/detail/caselens/nkecingpanlijkdokkbkioencenfblkn)** (v0.1.21). Open the side panel and choose **Try demo** to explore it without an API key. See the [changelog](CHANGELOG.md) for version details.
 
 ## Preview CaseLens
 
@@ -22,7 +22,7 @@ The portfolio gallery uses five example screenshots from the extension. Choose a
 
 The cover above is an illustration. To explore the interface without a key, use **Try demo** inside the extension; that separate built-in demo uses synthetic data.
 
-## Install (load unpacked)
+## Developer setup (load unpacked)
 
 Use a current desktop Chrome with side-panel support and Node.js 20+ for development and the optional bridge.
 
@@ -137,7 +137,7 @@ To rotate a token, run `node bridge/server.js --rotate` in another terminal, the
 - `file:` access needs **Allow access to file URLs** on the extension card. Browser-internal pages and Chrome Web Store pages cannot be analysed.
 - Missing/wrong keys, local-server failures and malformed model responses surface errors. If a model times out, choose a faster model or use **Retry with smaller sample**, a new request that covers fewer source passages. No timeout automatically resends the page. JSON repair is bounded; a failed repair can expose raw output in a collapsed text-only section while retaining extraction for inspection.
 - SSH requires the running bridge and remote AI server. Model availability, provider billing and network connectivity remain external dependencies.
-- Manual Chrome acceptance and remaining release checks must precede a release tag. The website gallery is a preview, not a download or a Store submission.
+- The website gallery shows the interface; install the published build from the Chrome Web Store. For future builds, run the manual Chrome acceptance checklist before tagging a release.
 
 ## Automated verification
 
