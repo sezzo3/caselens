@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.46 (local development preview; not released on the Chrome Web Store)
+
+- Separate Analyse, AI Search, Case and Tools workspaces, with full-tab evidence views.
+- Local DOCX and XLSX text import and optional translation through the selected model.
+- Optional provider-native public research on supported connections, selected-source lookups and citation-linked follow-up on case questions.
+- The unpacked Mac development helper requests text-only Grok analyses instead of allowing file-write actions.
+
 ## Documentation and portfolio
 
 - Added the [CaseLens product gallery](https://baktiaya.com/#selected-work) with four interface views and a cover illustration. Updated the README, manual Chrome checklist and Store draft guidance for v0.1.21. This is a documentation update, not a new extension version or Store release.
