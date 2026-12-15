@@ -8,6 +8,12 @@ CaseLens is an OSINT Chrome extension that turns selected web pages into evidenc
 
 **[Install CaseLens from the Chrome Web Store](https://chromewebstore.google.com/detail/caselens/nkecingpanlijkdokkbkioencenfblkn)** (v0.1.21). Open the side panel and choose **Try demo** to explore it without an API key. See the [changelog](CHANGELOG.md) for version details.
 
+## Development preview: 0.1.46
+
+This is the latest locally tested build, not the version currently distributed by the Chrome Web Store. The preview adds full-tab evidence views, local DOCX and XLSX text import, and optional translation through the selected AI provider. Its AI Search uses live provider search when the configured connection supports it, or selected public sources otherwise. Review source quotations before relying on a finding.
+
+The ChatGPT and Grok subscription helper is for unpacked development on Apple Silicon Macs. It is not available to installs from the Chrome Web Store. API-key connections are separate.
+
 ## Preview CaseLens
 
 The portfolio gallery uses five example screenshots from the extension. Choose a view below to open its screenshot full-size:
